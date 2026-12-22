@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RxScribe</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
+    nav a { margin-right: 1rem; }
+    label { display: block; margin-top: .8rem; font-weight: 600; }
+    input, textarea { width: 100%; padding: .4rem; box-sizing: border-box; }
+    button { margin-top: 1rem; padding: .6rem 1.2rem; }
+    pre { white-space: pre-wrap; background: #f5f5f5; padding: 1rem; border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; }
+    td, th { border-bottom: 1px solid #ddd; padding: .4rem; text-align: left; }
+    .note { color: #a00; }
+  </style>
+</head>
+<body>
+  <nav><a href="/">New order</a><a href="/orders/">History</a></nav>
+  <p class="note">Fictional data only. Do not enter real patient information.</p>
+  {% block content %}{% endblock %}
+</body>
+</html>

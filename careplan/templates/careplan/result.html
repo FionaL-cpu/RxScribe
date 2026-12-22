@@ -1,0 +1,15 @@
+{% extends "careplan/base.html" %}
+{% block content %}
+<h1>Care plan #{{ order.pk }}</h1>
+<p>
+  <b>{{ order.patient_name }}</b> (MRN {{ order.mrn }})<br>
+  Dx: {{ order.primary_diagnosis }} | {{ order.medication }} {{ order.dose }}<br>
+  Generated {{ order.created_at|date:"Y-m-d H:i" }} UTC by {{ order.model_used }}
+</p>
+<h2>Care plan</h2>
+<pre>{{ order.care_plan }}</pre>
+<details>
+  <summary>Input patient records</summary>
+  <pre>{{ order.medical_record }}</pre>
+</details>
+{% endblock %}

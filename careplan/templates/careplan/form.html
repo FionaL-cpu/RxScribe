@@ -1,0 +1,9 @@
+{% extends "careplan/base.html" %}
+{% block content %}
+<h1>New care plan</h1>
+<form method="post" onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').innerText='Generating... (this can take ~30s)';">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Generate care plan</button>
+</form>
+{% endblock %}
