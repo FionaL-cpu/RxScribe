@@ -1,0 +1,10 @@
+# Application config. Safe to commit: no secrets here (API keys go in .env).
+
+llm:
+  model: claude-sonnet-5-5
+  max_tokens: 4000
+
+prompts:
+  # Active version of each prompt. Must match a folder under
+  # careplan/llm/prompts/<name>/. Change this line to switch or roll back.
+  care_plan: v1

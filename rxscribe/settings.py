@@ -40,3 +40,4 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 TIME_ZONE = "UTC"
 STATIC_URL = "static/"
+CONFIG_FILE = BASE_DIR / "config.yaml"

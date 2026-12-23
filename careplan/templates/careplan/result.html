@@ -4,7 +4,7 @@
 <p>
   <b>{{ order.patient_name }}</b> (MRN {{ order.mrn }})<br>
   Dx: {{ order.primary_diagnosis }} | {{ order.medication }} {{ order.dose }}<br>
-  Generated {{ order.created_at|date:"Y-m-d H:i" }} UTC by {{ order.model_used }}
+  Generated {{ order.created_at|date:"Y-m-d H:i" }} UTC by {{ order.model_used }}{% if order.prompt_version %}, prompt {{ order.prompt_version }}{% endif %}
 </p>
 <h2>Care plan</h2>
 <pre>{{ order.care_plan }}</pre>

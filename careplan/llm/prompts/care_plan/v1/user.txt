@@ -1,0 +1,8 @@
+Patient name: $patient_name
+MRN: $mrn
+Primary diagnosis: $primary_diagnosis
+Medication: $medication
+Dose: $dose
+
+Patient records:
+$medical_record
