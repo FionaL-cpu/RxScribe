@@ -4,10 +4,56 @@
 <p>
   <b>{{ order.patient_name }}</b> (MRN {{ order.mrn }})<br>
   Dx: {{ order.primary_diagnosis }} | {{ order.medication }} {{ order.dose }}<br>
+  {% if order.egfr %}eGFR {{ order.egfr }} | {% endif %}
+  {% if order.potassium %}K {{ order.potassium }} | {% endif %}
+  {% if order.age %}{{ order.age }} y | {% endif %}
+  {% if order.weight_kg %}{{ order.weight_kg }} kg{% endif %}<br>
   Generated {{ order.created_at|date:"Y-m-d H:i" }} UTC by {{ order.model_used }}{% if order.prompt_version %}, prompt {{ order.prompt_version }}{% endif %}
 </p>
+
+{% if not order.is_grounded %}
+  <p class="note">
+    <b>No knowledge base evidence was used for this care plan</b>{% if order.evidence_status %}
+    ({{ order.evidence_status }}){% endif %}.
+    Every clinical statement below is unverified model knowledge and must be
+    checked in full.
+  </p>
+{% endif %}
+
 <h2>Care plan</h2>
 <pre>{{ order.care_plan }}</pre>
+
+{% if order.evidence.chunks %}
+  <h2>References used ({{ order.evidence.chunks|length }} passages)</h2>
+  <p>
+    Each id below can appear as a citation in the care plan above. A citation
+    means the model claimed the passage supports the statement; it has not been
+    verified against the passage.
+  </p>
+  <table>
+    <tr><th>Id</th><th>Document</th><th>Section</th><th>Asked for by</th></tr>
+    {% for chunk in order.evidence.chunks %}
+      <tr>
+        <td><code>{{ chunk.paragraph_ids|join:", "|default:chunk.chunk_id }}</code></td>
+        <td>{{ chunk.title|truncatechars:70 }}</td>
+        <td>{{ chunk.section|truncatechars:60 }}</td>
+        <td>{{ chunk.topics|join:", " }}</td>
+      </tr>
+    {% endfor %}
+  </table>
+{% endif %}
+
+{% if order.evidence.queries %}
+  <details>
+    <summary>Queries that were run ({{ order.evidence.queries|length }})</summary>
+    <table>
+      {% for topic, query in order.evidence.queries.items %}
+        <tr><td>{{ topic }}</td><td>{{ query }}</td></tr>
+      {% endfor %}
+    </table>
+  </details>
+{% endif %}
+
 <details>
   <summary>Input patient records</summary>
   <pre>{{ order.medical_record }}</pre>

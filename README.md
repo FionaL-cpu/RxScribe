@@ -33,6 +33,13 @@ Postgres 17 with two extensions, both installed from packages in `Dockerfile.pos
 extensions are created by `docker/initdb/01-extensions.sql`, which runs only when the
 database directory is first created. After changing that file: `docker compose down -v`.
 
+After changing a Django model:
+
+```
+docker compose run --rm web python manage.py makemigrations careplan
+docker compose run --rm web python manage.py migrate
+```
+
 ## Knowledge base (RAG)
 
 Care plans are grounded in a corpus of clinical guidelines and papers: 117 Markdown files in
@@ -63,52 +70,43 @@ step6_embed has to run after it. Dense and hybrid search refuse to run rather th
 silently fall back to BM25 alone.
 
 Settings live outside the code: sizes and fusion constants in `rag/settings.py`, the
-embedding model in `config.yaml`, the drug-to-class map in `rag/lexicon.py`. The chunking
-rules are written out at the top of `rag/step2_chunk.py`.
+embedding model and retrieval budget in `config.yaml`, the drug-to-class map in
+`rag/lexicon.py`.
+
+**Why it is built this way**, what each choice cost, and the measurements behind every
+number: [docs/rag-design.md](docs/rag-design.md).
 
 ### Chunking
 
-Chunks are at most ~400 tokens and have no overlap. Documents already carry headings and
-paragraph IDs such as `[S01:p0050]`, so chunks are cut at paragraph and heading boundaries,
-never mid-sentence; overlap exists to repair mid-sentence cuts, so it is not needed here and
-would only waste room in the results. One sentence is repeated in the single case where a
-paragraph is longer than a whole chunk (277 of 7,517 paragraphs). Graded recommendations
-become one chunk each so a citation can point at one of them. Tables are split between rows
-with the header repeated.
+Chunks are at most ~400 tokens with no overlap, cut on paragraph and heading
+boundaries. Graded recommendations become one chunk each; tables are split
+between rows with the header repeated. The rules are written out at the top of
+`rag/step2_chunk.py`, and the reasoning is in
+[docs/rag-design.md](docs/rag-design.md).
 
 ### Retrieval
 
 Filter first, then rank:
 
-1. **Filter** by drug *and* drug class. The class matters: the main SGLT2 guideline (S01)
-   names dapagliflozin three times in the whole document, because it states its rules at
-   class level. A filter on the drug name alone drops it.
+1. **Filter** by drug *and* drug class. The class matters: the main SGLT2
+   guideline states its rules at class level and names the individual drug three
+   times in the whole document, so a filter on the name alone drops it.
 2. **Rank** with one of three retrievers. `hybrid` is the default:
-   - `bm25` — keyword ranking (pg_textsearch). Strong on exact terms: drug names, `eGFR`,
-     `ketoacidosis`. Blind to paraphrase.
-   - `dense` — embedding similarity (pgvector). Matches "resumed after an illness" to
-     "promptly restarted"; weaker on exact terms and numbers.
-   - `hybrid` — both, fused with reciprocal rank fusion, `score = sum(1 / (60 + rank))`.
-     RRF uses only positions, so the two scores never have to be made comparable. It is one
-     SQL statement with two CTEs.
+   - `bm25` — keyword ranking (pg_textsearch). Strong on exact terms, blind to
+     paraphrase.
+   - `dense` — embedding similarity (pgvector). Matches paraphrase, weaker on
+     exact terms and numbers.
+   - `hybrid` — both, fused with reciprocal rank fusion.
 
-The drug name is removed from the query text before ranking, because it is already in the
-filter. Leaving it in makes BM25 favour the papers that repeat the name most often (trials)
-over the guideline that states the rule once at class level. `--keep-drug-name` shows the
-difference.
-
-Only the chunk body is indexed for BM25, not the title and section line. Putting them in the
-same field was tried and cost 0.10 recall@10: the same words then appear in every chunk of a
-document, which lengthens it (BM25 penalises length) and matches query words in places that
-do not tell chunks apart. Dense search does embed the context line with the text.
+The drug name is stripped from the query text before ranking, because it is
+already in the filter; `--keep-drug-name` shows the difference. Only the chunk
+body is indexed for BM25, not the title and section line.
 
 ### Measuring retrieval
 
-`rag/eval/dapagliflozin_v1.yaml` holds 36 questions derived from the four care plan sections:
-30 that the corpus can answer and 6 that it cannot. Labels are a paragraph ID plus a verbatim
-quote, not a chunk ID, so they survive a change of chunk size. A question lists the separate
-facts its answer needs, and each fact lists the passages that count, because guidelines state
-the same rule twice, once in a summary table and once in prose.
+`rag/eval/dapagliflozin_v1.yaml` holds 36 questions with passage-level labels:
+30 the corpus can answer, 6 it cannot. Labels are a paragraph id plus a verbatim
+quote, so they survive a change of chunk size.
 
 ```
 docker compose run --rm web python -m rag.step5_eval --check      # every label still in the corpus
@@ -117,38 +115,48 @@ docker compose run --rm web python -m rag.step5_eval --save "label"
 docker compose run --rm web python -m rag.step5_eval --history    # change between saved runs
 ```
 
-The main metric is recall@10: of the facts an answer needs, how many are in the first ten
-results. Recall is the one that matters here, because a missing contraindication cannot be
-recovered later, while an extra passage can be left uncited. Saved runs accumulate in
-`rag/eval/results.jsonl`.
+The main metric is recall@10, where hybrid retrieval reaches 0.750 on the dev
+questions. Every measurement, and what the numbers are not allowed to prove, is
+in [docs/rag-design.md](docs/rag-design.md).
 
-The questions are split into dev and test; only dev is used while tuning.
+**What this does not measure.** The labels say which passage answers a question.
+They were not written or reviewed by a pharmacist, so the eval set says nothing
+about whether a care plan is clinically correct, and `reviewed: false` marks
+every question that still needs a human read.
 
-Measured on the 20 dev questions, Postgres, all-MiniLM-L6-v2 embeddings:
+### From an order to a care plan
 
-| retriever | recall@5 | recall@10 | recall@20 | MRR |
-|---|---|---|---|---|
-| keyword, raw query | 0.400 | 0.500 | 0.650 | 0.344 |
-| keyword (BM25) | 0.550 | 0.650 | 0.650 | 0.403 |
-| dense | 0.600 | 0.750 | 0.900 | 0.428 |
-| **hybrid (default)** | **0.650** | **0.750** | **0.850** | **0.521** |
+Generation retrieves first, then calls the model once:
 
-The first row is a keyword search over the question as written. The second row is the
-same search after the drug name is dropped from the query text, which is the single
-largest gain in the table; the rest comes from adding embeddings and fusing the two.
+```
+order -> careplan/retrieval.py  build one query per clinical question
+                                run each against Postgres, fuse, cap by tokens
+      -> careplan/llm/prompts/care_plan/v2  references + patient record
+      -> Claude -> care plan with a paragraph id after each factual claim
+```
 
-Hybrid and dense tie at recall@10 and dense is ahead at recall@20, so the case for
-fusion here is ranking rather than coverage: hybrid puts the right passage higher
-(MRR 0.521 against 0.428), which is what matters when only the top few chunks are put
-in the prompt.
+Check the retrieval half without submitting a form:
 
+```
+docker compose run --rm web python -m careplan.retrieval --references
+```
 
-**What this does not measure.** The labels say which passage answers a question. They were
-not written or reviewed by a pharmacist, so the eval set says nothing about whether a care
-plan is clinically correct, and `reviewed: false` marks every question that still needs a
-human read. The 30 answerable questions were also written in the knowledge that the corpus
-could answer them, so real questions would score lower. The 6 unanswerable ones are not
-scored; they exist to test whether generation admits that there is no evidence.
+`TOPICS` in `careplan/retrieval.py` is one query per clinical question, each with
+a condition: the contrast media query is only built when the patient is on
+metformin. A full order produces 19 queries, an order with every optional field
+blank produces 11. `rag/bands.py` turns one patient's eGFR into the band the
+literature uses, because no guideline writes "eGFR 38".
+
+Citations are the paragraph ids the documents carry, such as `S02:p0038`, not
+chunk ids, which change whenever chunking changes. `Order.evidence` stores the
+queries that ran and the passages that came back.
+
+When nothing is retrieved — the drug is not in the corpus, or the database is
+unreachable — the care plan is still generated, and both the plan and the result
+page say that every clinical statement in it is unverified model knowledge.
+
+**A citation means the model claimed a passage supports a statement. Nothing yet
+verifies that the passage says it.** See [docs/rag-design.md](docs/rag-design.md).
 
 ## Configuration and prompts
 

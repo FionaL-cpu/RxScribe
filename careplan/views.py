@@ -10,9 +10,11 @@ def new_order(request):
         form = OrderForm(request.POST)
         if form.is_valid():
             order = form.save()
-            order.care_plan, order.model_used, order.prompt_version = (
-                generate_care_plan(order)
-            )
+            result = generate_care_plan(order)
+            order.care_plan = result.care_plan
+            order.model_used = result.model
+            order.prompt_version = result.prompt_version
+            order.evidence = result.evidence
             order.save()
             return redirect("order_detail", pk=order.pk)
     else:

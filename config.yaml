@@ -7,7 +7,7 @@ llm:
 prompts:
   # Active version of each prompt. Must match a folder under
   # careplan/llm/prompts/<name>/. Change this line to switch or roll back.
-  care_plan: v1
+  care_plan: v2
 
 embedding:
   # Used by rag/step6_embed.py and by dense search.
@@ -24,3 +24,12 @@ embedding:
   pooling: mean
   dimensions: 384
   max_tokens: 256
+
+retrieval:
+  # How much evidence one care plan may gather. Read on every generation.
+  # chunks_per_query 5 was measured against 3: it found 76% of the labelled
+  # facts instead of 57%, for about 13.5k tokens instead of 7.8k. Raising it to
+  # 10 adds little, because what is still missing sits below rank 10.
+  chunks_per_query: 5
+  max_chunks: 80       # a hard stop, in case the topic list grows
+  max_tokens: 20000    # the references block is truncated to fit this

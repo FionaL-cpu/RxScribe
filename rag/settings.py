@@ -23,7 +23,15 @@ RRF_K = 60  # the constant in reciprocal rank fusion: score = sum(1 / (k + rank)
 SEARCH_DEPTH = 50  # how many results each retriever contributes before fusion
 
 
+def _config():
+    return yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+
+
 def embedding_config():
     """The embedding model, read from config.yaml so it can be changed without code."""
-    config = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-    return config["embedding"]
+    return _config()["embedding"]
+
+
+def retrieval_config():
+    """How much evidence one care plan may gather. Also from config.yaml."""
+    return _config()["retrieval"]
