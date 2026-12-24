@@ -39,3 +39,7 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# RAG corpus
+data/rag/documents/
+data/rag/derived/
