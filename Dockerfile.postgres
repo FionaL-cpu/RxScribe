@@ -1,0 +1,10 @@
+# Postgres for the knowledge base: pgvector for embeddings, pg_textsearch for BM25.
+# Both come as ready-made packages from the PGDG apt repository that this image uses,
+# so nothing is compiled here.
+FROM postgres:17
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        postgresql-17-pgvector \
+        postgresql-17-pg-textsearch \
+    && rm -rf /var/lib/apt/lists/*

@@ -1,8 +1,37 @@
 services:
+  db:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+    # pg_textsearch is a shared library. Postgres loads it at startup, so this
+    # cannot be set later with ALTER SYSTEM; it has to be here.
+    command: postgres -c shared_preload_libraries=pg_textsearch
+    environment:
+      POSTGRES_DB: rxscribe
+      POSTGRES_USER: rxscribe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # The web service waits for this, so migrate never runs against a closed port.
+      test: ["CMD-SHELL", "pg_isready -U rxscribe -d rxscribe"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   web:
     build: .
     ports:
       - "8000:8000"
     env_file: .env
+    environment:
+      DATABASE_URL: postgresql://rxscribe:${POSTGRES_PASSWORD}@db:5432/rxscribe
     volumes:
       - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

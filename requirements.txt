@@ -1,3 +1,9 @@
 Django>=5.1,<6
 anthropic>=0.40
 PyYAML>=6,<7
+psycopg[binary]>=3.2,<4
+
+# Only needed by rag/step6_embed.py. These two pull in PyTorch, which makes the
+# image about 2 GB larger. Remove both lines if you are not building embeddings.
+transformers>=4.44
+torch>=2.2
