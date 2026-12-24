@@ -34,6 +34,74 @@ See "Known gaps".
 
 ---
 
+## How it fits together
+
+Two pipelines. The first runs when the corpus or the chunking changes; the
+second runs on every order. Nothing in the first happens while a user waits.
+
+### Building the knowledge base, offline
+
+```mermaid
+flowchart LR
+    DOCS["117 Markdown documents<br/>data/rag/documents"]
+    P["step1_parse<br/>paragraphs, tables, section titles"]
+    C["step2_chunk<br/>5,822 chunks, about 400 tokens each"]
+    I["step3_index<br/>load rows, build the BM25 index"]
+    E["step6_embed<br/>one vector per chunk"]
+    DB[("Postgres<br/>chunks table<br/>BM25 index, GIN on drug arrays,<br/>vector column")]
+
+    DOCS --> P --> C --> I --> DB
+    I -. "drops the table, so this must run again" .-> E
+    E --> DB
+```
+
+### Generating one care plan, online
+
+```mermaid
+flowchart TD
+    FORM["Order form<br/>drug, dose, diagnosis, age, weight,<br/>eGFR, potassium, allergies, current medicines"]
+    BANDS["rag/bands.py<br/>eGFR 38 becomes<br/>'eGFR 30-44, stage 3b, moderate renal impairment'"]
+    Q["careplan/retrieval.py<br/>one query per clinical question<br/>19 for a full order, 11 when the optional fields are blank"]
+    FILTER["filter by drug AND drug class<br/>5,822 chunks down to 430"]
+    KW["BM25<br/>pg_textsearch"]
+    DN["dense<br/>query embedded once, pgvector"]
+    RRF["fuse by rank within each query<br/>score = 1 / 60 + rank"]
+    MERGE["merge across queries<br/>dedupe, add scores, cap at 20k tokens<br/>about 60-70 passages"]
+    RR["cross-encoder rerank<br/>NOT BUILT"]
+    REF["references block<br/>each passage introduced by its paragraph id"]
+    PROMPT["prompt care_plan/v2<br/>references + patient record + grounding rules"]
+    LLM["Claude, one call"]
+    PLAN["care plan<br/>paragraph id after every factual claim"]
+    STORE[("Order.care_plan<br/>Order.evidence: the queries that ran<br/>and the passages that came back")]
+    NONE["nothing retrieved<br/>drug not in the corpus, database unreachable,<br/>or embeddings missing"]
+    WARN["prompt and result page both state:<br/>unverified model knowledge, check in full"]
+
+    FORM --> BANDS --> Q --> FILTER
+    FILTER --> KW --> RRF
+    FILTER --> DN --> RRF
+    RRF --> MERGE --> RR --> REF --> PROMPT --> LLM --> PLAN --> STORE
+    MERGE -. "empty" .-> NONE --> WARN --> PROMPT
+
+    classDef planned stroke-dasharray: 6 4
+    class RR planned
+```
+
+The reranking box is dashed because it is **not built**. It is the next piece of
+retrieval work, for the reason given in decision 12: three facts that exist in
+the corpus never reach the prompt because they rank between 6 and 10, and
+reranking fixes that without making the path non-deterministic.
+
+Two properties of this drawing are the design:
+
+- **The model is called once, at the end.** It never decides what to retrieve.
+  Everything to its left is deterministic, so the same order produces the same
+  evidence. Decision 12 explains why.
+- **The empty branch rejoins the main path rather than aborting it.** A care plan
+  is still produced when retrieval returns nothing, and it says so about itself
+  in its first line. Decision 10 explains why that is better than refusing.
+
+---
+
 ## 1. Retrieve, rather than put the whole corpus in the prompt
 
 **Context.** The course corpus is 117 Markdown documents, about 5.47M characters
