@@ -349,6 +349,102 @@ retrieval quality, not clinical correctness.
 
 ---
 
+## 12. The retrieval path is deterministic, not agentic
+
+**Context.** This pipeline always retrieves, always with the queries `TOPICS`
+produces for the order, in one pass, and it never inspects its own results. An
+agentic design would instead give the model a search tool and let it decide at
+run time whether to search, what to search for, and whether to search again.
+
+**Decision.** The main path stays deterministic. The gap that agentic retrieval
+would genuinely close here is closed with rules instead.
+
+**The three problems agentic RAG is usually brought in to solve, and whether they
+exist here.**
+
+1. *Retrieving for an input that needs no retrieval* — a greeting, small talk, a
+   question about the interface. **Does not exist here.** The input is a
+   structured order with a required drug field, not a message. Whether to
+   retrieve follows from the input's type, not its content, so there is nothing
+   for a router to decide. This problem returns the day a chat interface is added.
+2. *One input asking several questions at once.* **Already solved, and solved
+   better.** The topic list is query decomposition performed at design time
+   rather than run time: measured at 14% of labelled facts for a single
+   concatenated query against 76% for the topic list. A model asked to decompose
+   the same order does the same job with an extra round trip, a different result
+   on each run, and no knowledge that contrast media matters when the patient is
+   on metformin. The set of questions a pharmacist asks about one drug class is
+   enumerable, and when a set is enumerable, enumerating it beats inferring it.
+3. *Poor results on the first attempt, with no second try.* **Real, and the one
+   actual gap.** Three labelled facts are never retrieved by any configuration
+   measured — the monitoring interval for the eGFR 30-45 band, hold times around
+   iodinated contrast, and when to restart after an acute illness — although the
+   passages exist in the corpus and rank between 6 and 10. The pipeline cannot
+   notice this, because it does not know what it was supposed to find.
+
+**Techniques considered, by name.**
+
+- *Routing or retrieval gating*: the model decides whether to search. Rejected,
+  and not only on cost. The failure mode is that the model decides not to search
+  and then answers from memory, which is the exact behaviour this project exists
+  to remove. A switch that lets the model opt out of its sources points the wrong
+  way.
+- *LLM query decomposition / multi-query*: superseded by the topic list above.
+- *Self-RAG and Corrective RAG (CRAG)*: retrieve, have the model grade each
+  passage for relevance, and on a low grade rewrite the query and retry. This is
+  the published answer to problem 3. Not built, but its useful half is (below).
+- *A ReAct-style tool loop*: the model calls search repeatedly until satisfied.
+  Reserved for the multi-hop case described below.
+- *A cross-encoder reranker*: not agentic at all. Retrieve 30 candidates per
+  query instead of 5 and reorder them with a small scoring model. It targets the
+  same symptom as problem 3 — the right passage sitting at rank 6 to 10 — while
+  staying deterministic, cheap and measurable. This is the better next step, and
+  it should be tried before any agentic loop.
+
+**Why the main path stays deterministic.** A care plan is signed by a pharmacist.
+When something is missing, the question that follows is "why did the system not
+look this up", and the two designs answer it differently:
+
+- Deterministic: "the patient is not on metformin, so the contrast media query
+  was not generated." Reproducible, inspectable, and fixable in one line.
+- Agentic: "the model chose not to." Not reproducible, not reviewable, and no
+  guarantee the next run behaves the same.
+
+Determinism also protects what is already built. `Order.evidence` is only worth
+storing if the same order produces the same evidence, and the eval set's numbers
+are only comparable between runs if the queries do not change between runs.
+Run-to-run variance in which sources a clinical document cites is not a minor
+cost; in this setting it is itself a defect worth reporting.
+
+**What is built instead, for problem 3.** A coverage check after retrieval: each
+topic query must return at least one passage above a score threshold, and a topic
+that comes back empty or weak is retried once with a second phrasing from a short
+written list. That is corrective retrieval implemented as a rule — the behaviour
+of CRAG without a grader whose own accuracy would then have to be measured too.
+Not yet built; it is the next piece of retrieval work after the reranker.
+
+**What would change this decision.** The test is whether *what to retrieve next
+depends on what was just retrieved*. That is multi-hop, and a template cannot
+express it, because at design time there is nothing to put in the template. A
+real example in this domain: "list every contraindication for this drug, then
+check each one against this patient's conditions and current medicines, with a
+source for each hit." The second step's queries are determined by the first
+step's results. The current task is not multi-hop: everything worth retrieving is
+visible in the order itself. The other conditions that would reopen this are a
+chat interface, a corpus spanning many drug classes, and a topic list that grows
+past the point where it can be maintained by hand.
+
+**What the eval would have to add.** Today's metrics assume a fixed query set. An
+agentic path invalidates that assumption and needs four more measurements:
+routing accuracy, counting failures to retrieve separately from unnecessary
+retrievals, because the first is far more harmful; LLM calls and tokens per care
+plan, since cost moves from a few cents to a multiple of that; loop termination,
+so that query rewriting cannot run without end; and variance, by generating from
+the same order several times and comparing the evidence sets, a figure that is
+currently zero by construction.
+
+---
+
 ## Measurements
 
 Retrieval, 20 dev questions, Postgres, all-MiniLM-L6-v2:
