@@ -8,3 +8,19 @@ prompts:
   # Active version of each prompt. Must match a folder under
   # careplan/llm/prompts/<name>/. Change this line to switch or roll back.
   care_plan: v1
+
+embedding:
+  # Used by rag/step6_embed.py and by dense search.
+  # all-MiniLM-L6-v2 is small, general-purpose English, and is what the first
+  # measurement used. MedCPT is trained on PubMed search logs and should do
+  # better on clinical wording; it needs cls pooling and a separate query model.
+  #   model: ncbi/MedCPT-Article-Encoder
+  #   query_model: ncbi/MedCPT-Query-Encoder
+  #   pooling: cls
+  #   dimensions: 768
+  # Changing `dimensions` means rebuilding the index: the column is vector(N).
+  model: sentence-transformers/all-MiniLM-L6-v2
+  query_model: null
+  pooling: mean
+  dimensions: 384
+  max_tokens: 256

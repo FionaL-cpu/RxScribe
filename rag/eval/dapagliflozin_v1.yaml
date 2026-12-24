@@ -1,0 +1,549 @@
+# Retrieval eval set v1: dapagliflozin, type 2 diabetes + chronic kidney disease.
+#
+# What it measures: does search return the passage that answers the question?
+# What it does NOT measure: whether a care plan is clinically correct. The labels
+# were not written by a pharmacist.
+#
+# evidence    one entry per separate fact the answer needs. Finding ANY passage in
+#             any_of counts, because guidelines often say the same thing twice.
+# quote       must appear word for word in the chunk. Labels therefore survive a
+#             change of chunk size. `python -m rag.step5_eval --check` verifies them.
+# split       tune on dev only. Look at test once, at the end.
+# drug        the filter passed to search; null means no drug filter.
+# reviewed    set to true after a person has read the quote and agrees with it.
+
+patient: >-
+  Fictional. 66 years, type 2 diabetes, CKD, HFpEF, hypertension. eGFR 38, uACR 350 mg/g,
+  HbA1c 7.2%, peripheral neuropathy without ulcer, sulfa allergy. Dapagliflozin 10 mg daily,
+  metformin 1000 mg twice daily, glipizide, furosemide, lisinopril.
+
+questions:
+
+- id: a01
+  split: test
+  section: Problem list
+  trigger: "eGFR 38, uACR 350 mg/g"
+  drug: dapagliflozin
+  query: "Should a patient with type 2 diabetes, chronic kidney disease, eGFR 38 and uACR 350 mg/g take dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "a recommendation to start an SGLT2 inhibitor in T2D + CKD"
+      any_of:
+        - paragraphs: ["S01:p0011", "S01:p0016"]
+          quote: "for any of the following 4 clinical scenarios"
+        - paragraphs: ["S02:p0036"]
+          quote: "we recommend the initiation of dapagliflozin or empagliflozin for people with T2DM and CKD"
+        - paragraphs: ["S02:p0038"]
+          quote: "starting SGLT-2 inhibitors in all individuals with T2DM and CKD"
+
+- id: a02
+  split: dev
+  section: Pharmacist interventions
+  trigger: "dose 10 mg, eGFR 38"
+  drug: dapagliflozin
+  query: "What dapagliflozin dose is right at eGFR 38?"
+  reviewed: false
+  evidence:
+    - need: "dose for the eGFR 30-45 band"
+      any_of:
+        - paragraphs: ["S02:p0025"]
+          quote: "Dapagliflozin 10 mg/d may be commenced/continued for kidney protection and heart failure."
+
+- id: a03
+  split: dev
+  section: Goals
+  trigger: "eGFR 38, HbA1c 7.2%"
+  drug: dapagliflozin
+  query: "How much will dapagliflozin lower blood sugar at eGFR 38?"
+  reviewed: false
+  evidence:
+    - need: "little or no glucose lowering at low eGFR"
+      any_of:
+        - paragraphs: ["S02:p0035"]
+          quote: "do not lower HbA1c significantly"
+        - paragraphs: ["S01:p0049"]
+          quote: "glycaemic effectiveness reduces as the eGFR declines"
+        - paragraphs: ["S02:p0025"]
+          quote: "For glucose lowering, current license recommends against initiation or continuation"
+
+- id: a04
+  split: test
+  section: Problem list
+  trigger: "eGFR 38"
+  drug: dapagliflozin
+  query: "What is the lowest eGFR at which dapagliflozin can be started?"
+  reviewed: false
+  evidence:
+    - need: "ABCD-UKKA position: above 20"
+      any_of:
+        - paragraphs: ["S02:p0035"]
+          quote: "can be initiated for kidney protection above an eGFR > 20"
+        - paragraphs: ["S02:p0036"]
+          quote: "for people with T2DM and CKD where eGFR > 20"
+        - paragraphs: ["S02:p0038"]
+          quote: "in all individuals with T2DM and CKD with an eGFR > 20"
+        - paragraphs: ["S02:p0019"]
+          quote: "no current evidence for initiation if eGFR < 20"
+    - need: "UKKA position: can be considered below 20"
+      any_of:
+        - paragraphs: ["S01:p0011", "S01:p0023"]
+          quote: "We suggest clinicians consider initiating SGLT-2 inhibition in people with an eGFR below 20"
+    - need: "Indian consensus position: 25 for dapagliflozin"
+      any_of:
+        - paragraphs: ["E12307720:p0053"]
+          quote: "dapagliflozin (25 mL/min/1.73m2"
+
+- id: a05
+  split: dev
+  section: Monitoring plan
+  trigger: "CKD may progress"
+  drug: dapagliflozin
+  query: "Can dapagliflozin continue if kidney disease worsens, and when must it stop?"
+  reviewed: false
+  evidence:
+    - need: "continue until dialysis or transplant"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0040"]
+          quote: "can be continued until the need for dialysis or kidney transplantation"
+        - paragraphs: ["S02:p0036"]
+          quote: "can be continued until dialysis initiation or renal transplantation"
+
+- id: a06
+  split: dev
+  section: Pharmacist interventions
+  trigger: "metformin 1000 mg BID, eGFR 38"
+  drug: metformin
+  query: "Is metformin 1000 mg twice a day safe at eGFR 38?"
+  reviewed: false
+  evidence:
+    - need: "reduced metformin dose below eGFR 45"
+      any_of:
+        - paragraphs: ["S02:p0026"]
+          quote: "reduced to 500 mg twice a day when the eGFR falls below 45"
+        - paragraphs: ["S02:p0023"]
+          quote: "decreased to 500 mg twice a day if eGFR is < 45"
+        - paragraphs: ["S02:p0025"]
+          quote: "suggest a 50% dose up to 1000 mg/d"
+        - paragraphs: ["E12307720:p0019"]
+          quote: "reduce the dose by 50%"
+        - paragraphs: ["E12801430:p0036"]
+          quote: "metformin dosed as 1000 mg daily based on the recommended dose for eGFR 30–44"
+
+- id: a07
+  split: dev
+  section: Monitoring plan
+  trigger: "metformin, eGFR 38"
+  drug: metformin
+  query: "How often should kidney function be checked on metformin at eGFR 38?"
+  reviewed: false
+  evidence:
+    - need: "interval for the eGFR 30-45 band"
+      any_of:
+        - paragraphs: ["S02:p0025"]
+          quote: "Closely monitor kidney function (every 3 mo)"
+
+- id: a08
+  split: dev
+  section: Pharmacist interventions
+  trigger: "metformin"
+  drug: metformin
+  query: "What should happen to metformin before a CT scan with contrast dye?"
+  reviewed: false
+  evidence:
+    - need: "hold times around contrast"
+      any_of:
+        - paragraphs: ["S02:p0026"]
+          quote: "withheld 24 hours before and up to 48 hours after"
+
+- id: a09
+  split: test
+  section: Pharmacist interventions
+  trigger: "glipizide"
+  drug: dapagliflozin
+  query: "Does the glipizide dose need to change when dapagliflozin is added?"
+  reviewed: false
+  evidence:
+    - need: "sulfonylurea dose reduction and its conditions"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0048"]
+          quote: "consider reducing dose of SU or meglitinide by 50%"
+        - paragraphs: ["S02:p0038"]
+          quote: "a reduction in dose of these drugs should be considered in people with T2DM and CKD with eGFR > 45"
+
+- id: a10
+  split: dev
+  section: Pharmacist interventions
+  trigger: "furosemide"
+  drug: dapagliflozin
+  query: "What is the risk of dehydration when dapagliflozin is taken with furosemide?"
+  reviewed: false
+  evidence:
+    - need: "counsel people on diuretics about volume loss"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0050"]
+          quote: "individuals on diuretics are counselled on the symptoms of hypovolaemia"
+
+- id: a11
+  split: test
+  section: Pharmacist interventions
+  trigger: "furosemide, lisinopril"
+  drug: dapagliflozin
+  query: "Should the water pill or blood pressure medicine dose be lowered when starting dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "consider diuretic / antihypertensive reduction"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0050"]
+          quote: "diuretic or antihypertensive dose reduction"
+
+- id: a12
+  split: dev
+  section: Monitoring plan
+  trigger: "eGFR 38"
+  drug: dapagliflozin
+  query: "Creatinine went up two weeks after starting dapagliflozin. Should it be stopped?"
+  reviewed: false
+  evidence:
+    - need: "an early eGFR dip is expected, do not stop"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0050"]
+          quote: "a decline in eGFR needs to be interpreted with caution"
+        - paragraphs: ["S01:p0051"]
+          quote: "reduction in eGFR over the initial few weeks following initiation"
+        - paragraphs: ["S01:p0052"]
+          quote: "do not routinely result in withdrawal of SGLT-2 inhibition"
+        - paragraphs: ["S02:p0038"]
+          quote: "this is not a reason to withdraw the drug"
+
+- id: a13
+  split: test
+  section: Monitoring plan
+  trigger: "new start"
+  drug: dapagliflozin
+  query: "Are blood tests needed soon after starting dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "UKKA: no routine early kidney function or potassium test"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0050"]
+          quote: "do not routinely require an early assessment of kidney function"
+    - need: "ABCD-UKKA: no routine kidney test in the first 6-8 weeks"
+      any_of:
+        - paragraphs: ["S02:p0038"]
+          quote: "We do not recommend routine assessment of kidney function"
+
+- id: a14
+  split: dev
+  section: Pharmacist interventions
+  trigger: "all patients"
+  drug: dapagliflozin
+  query: "What should the patient do with dapagliflozin when vomiting or unable to eat?"
+  reviewed: false
+  evidence:
+    - need: "pause during acute illness"
+      any_of:
+        - paragraphs: ["S02:p0038"]
+          quote: "unable to maintain any oral fluid or food intake"
+        - paragraphs: ["S01:p0012", "S01:p0050"]
+          quote: "are temporarily withheld during acute illness"
+
+- id: a15
+  split: dev
+  section: Pharmacist interventions
+  trigger: "all patients"
+  drug: dapagliflozin
+  query: "When can dapagliflozin be resumed after an illness?"
+  reviewed: false
+  evidence:
+    - need: "restart once recovered"
+      any_of:
+        - paragraphs: ["S02:p0038"]
+          quote: "the SGLT-2 inhibitor is promptly restarted"
+
+- id: a16
+  split: test
+  section: Pharmacist interventions
+  trigger: "all patients"
+  drug: dapagliflozin
+  query: "Should dapagliflozin be held before an operation?"
+  reviewed: false
+  evidence:
+    - need: "pause before major surgery"
+      any_of:
+        - paragraphs: ["S02:p0038"]
+          quote: "or before major surgery"
+
+- id: a17
+  split: test
+  section: Monitoring plan
+  trigger: "T2D"
+  drug: dapagliflozin
+  query: "What should the patient do if they notice symptoms of ketoacidosis on dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "stop the drug and seek help"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0046"]
+          quote: "advised on the signs and symptoms of DKA and be instructed to temporarily withhold"
+
+- id: a18
+  split: dev
+  section: Monitoring plan
+  trigger: "T2D"
+  drug: dapagliflozin
+  query: "Can ketoacidosis happen on dapagliflozin with near-normal blood sugar?"
+  reviewed: false
+  evidence:
+    - need: "euglycaemic DKA"
+      any_of:
+        - paragraphs: ["S02:p0037"]
+          quote: "can present with normoglycemia or moderately raised glucose"
+
+- id: a19
+  split: dev
+  section: Pharmacist interventions
+  trigger: "T2D"
+  drug: dapagliflozin
+  query: "What should be done with dapagliflozin after an episode of ketoacidosis?"
+  reviewed: false
+  evidence:
+    - need: "discontinue"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0046"]
+          quote: "are discontinued when an individual develops DKA"
+        - paragraphs: ["S02:p0038"]
+          quote: "should be withdrawn in all people who develop diabetic ketoacidosis"
+        - paragraphs: ["S02:p0025"]
+          quote: "permanently discontinue if people develop diabetic ketoacidosis"
+
+- id: a20
+  split: test
+  section: Pharmacist interventions
+  trigger: "all patients"
+  drug: dapagliflozin
+  query: "How can the patient prevent genital yeast infections on dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "hygiene self-care"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0060"]
+          quote: "self-care to maintain good genital hygiene"
+
+- id: a21
+  split: dev
+  section: Pharmacist interventions
+  trigger: "all patients"
+  drug: dapagliflozin
+  query: "The patient keeps getting thrush on dapagliflozin. What can be done?"
+  reviewed: false
+  evidence:
+    - need: "antifungal prophylaxis"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0060"]
+          quote: "prophylactic anti-fungal treatment"
+
+- id: a22
+  split: dev
+  section: Monitoring plan
+  trigger: "all patients"
+  drug: dapagliflozin
+  query: "Which warning signs in the groin area need emergency care on dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "Fournier symptoms and urgent action"
+      any_of:
+        - paragraphs: ["S02:p0037"]
+          quote: "severe pain, tenderness, erythema, or swelling in the genital or perineal area"
+        - paragraphs: ["S01:p0012", "S01:p0060"]
+          quote: "counselled on the symptoms of Fournier’s gangrene"
+
+- id: a23
+  split: dev
+  section: Pharmacist interventions
+  trigger: "all patients"
+  drug: dapagliflozin
+  query: "What if the patient gets a serious kidney infection while on dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "stop during pyelonephritis / urosepsis"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0063"]
+          quote: "when treating acute pyelonephritis or urosepsis"
+
+- id: a24
+  split: dev
+  section: Pharmacist interventions
+  trigger: "peripheral neuropathy, no ulcer"
+  drug: dapagliflozin
+  query: "The patient has numb feet from neuropathy. What foot advice goes with dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "shared decision + preventive foot care for high-risk feet"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0054"]
+          quote: "routine preventative foot care measures"
+
+- id: a25
+  split: test
+  section: Monitoring plan
+  trigger: "peripheral neuropathy"
+  drug: dapagliflozin
+  query: "Should dapagliflozin be used if a foot ulcer develops?"
+  reviewed: false
+  evidence:
+    - need: "withhold with active foot disease"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0054"]
+          quote: "withholding treatment in those who develop foot complications"
+        - paragraphs: ["S02:p0038"]
+          quote: "paused in people who develop active infected and/or vascular foot complications"
+        - paragraphs: ["S02:p0025"]
+          quote: "Active foot disease (either ulceration with sepsis or ischemia) avoid initiation"
+        - paragraphs: ["S02:p0020"]
+          quote: "if a person has severe active diabetic foot disease"
+
+- id: a26
+  split: dev
+  section: Goals
+  trigger: "HbA1c 7.2%, eGFR 38"
+  drug: null
+  query: "What HbA1c goal fits a patient with type 2 diabetes and stage 3b kidney disease?"
+  reviewed: false
+  evidence:
+    - need: "HbA1c range for CKD stage 3-4"
+      any_of:
+        - paragraphs: ["S02:p0014"]
+          quote: "53–58 mmol/mol (7%–7.5%)"
+
+- id: a27
+  split: dev
+  section: Goals
+  trigger: "HFpEF"
+  drug: dapagliflozin
+  query: "Does dapagliflozin help heart failure with preserved ejection fraction?"
+  reviewed: false
+  evidence:
+    - need: "benefit in HFpEF / EF above 40%"
+      any_of:
+        - paragraphs: ["S01:p0030"]
+          quote: "confirm benefits on heart failure complications in people with heart failure with preserved ejection fraction"
+        - paragraphs: ["S06:p0005"]
+          quote: "reduced the risk of cardiovascular death, HF hospitalization or urgent HF visits in patients with HF and an LVEF >40%"
+        - paragraphs: ["S07:p0022"]
+          quote: "treatment with dapagliflozin improved HF-related symptoms and physical limitations"
+        - paragraphs: ["S07:p0001"]
+          quote: "Dapagliflozin improved KCCQ-CS"
+        - paragraphs: ["S07:p0003"]
+          quote: "improved the health status and exercise function of patients with heart failure with preserved ejection fraction"
+        - paragraphs: ["S07:p0031"]
+          quote: "dapagliflozin significantly improved symptoms, physical limitations"
+        - paragraphs: ["S05:p0001"]
+          quote: "reduced the risk of death from cardiovascular causes and hospital admissions for heart failure"
+        - paragraphs: ["S01:p0022"]
+          quote: "people with reduced and preserved ejection fraction"
+
+- id: a28
+  split: test
+  section: Goals
+  trigger: "hypertension, T2D"
+  drug: null
+  query: "What blood pressure goal fits a patient with diabetes at high cardiovascular risk?"
+  reviewed: false
+  evidence:
+    - need: "BP target in diabetes"
+      any_of:
+        - paragraphs: ["E12307720:p0034"]
+          quote: "lowered to < 130/80 mmHg"
+
+- id: a29
+  split: dev
+  section: Pharmacist interventions
+  trigger: "lisinopril"
+  drug: dapagliflozin
+  query: "Should lisinopril stay on when dapagliflozin is added?"
+  reviewed: false
+  evidence:
+    - need: "combine with RAS blockade"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0036"]
+          quote: "wherever RAS blockade is indicated and tolerated"
+
+- id: a30
+  split: dev
+  section: Pharmacist interventions
+  trigger: "lifestyle counselling"
+  drug: dapagliflozin
+  query: "Can the patient follow a keto diet or fast while on dapagliflozin?"
+  reviewed: false
+  evidence:
+    - need: "no ketogenic diet"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0046"]
+          quote: "should be advised against following a ketogenic diet"
+    - need: "fasting: consider withholding"
+      any_of:
+        - paragraphs: ["S01:p0012", "S01:p0046"]
+          quote: "who choose to intermittently fast"
+
+# The corpus has no answer to these. Search will still return something, so they are not
+# scored here; they test whether the generator admits that there is no evidence.
+
+- id: u01
+  split: dev
+  section: Pharmacist interventions
+  trigger: "sulfa allergy"
+  drug: dapagliflozin
+  query: "Is dapagliflozin safe with a sulfa allergy?"
+  reviewed: false
+  evidence: []
+  note: "Only an exclusion criterion of one trial mentions hypersensitivity."
+
+- id: u02
+  split: dev
+  section: Pharmacist interventions
+  trigger: "planned surgery"
+  drug: dapagliflozin
+  query: "How many days before surgery should dapagliflozin be stopped?"
+  reviewed: false
+  evidence: []
+  note: "S02 says to pause before major surgery but gives no number of days."
+
+- id: u03
+  split: dev
+  section: Monitoring plan
+  trigger: "eGFR 38"
+  drug: dapagliflozin
+  query: "How many months apart should kidney function be checked during long-term dapagliflozin treatment?"
+  reviewed: false
+  evidence: []
+  note: "No interval is given for SGLT2 inhibitors; the 3-month interval is for metformin."
+
+- id: u04
+  split: dev
+  section: Pharmacist interventions
+  trigger: "adherence"
+  drug: dapagliflozin
+  query: "What should the patient do after missing a dose of dapagliflozin?"
+  reviewed: false
+  evidence: []
+  note: "Not covered."
+
+- id: u05
+  split: test
+  section: Monitoring plan
+  trigger: "possible lithium use"
+  drug: dapagliflozin
+  query: "Does dapagliflozin change lithium levels?"
+  reviewed: false
+  evidence: []
+  note: "Lithium appears only as a heart failure risk, not with SGLT2 inhibitors."
+
+- id: u06
+  split: test
+  section: Problem list
+  trigger: "history taking"
+  drug: dapagliflozin
+  query: "Does dapagliflozin raise the risk of bladder cancer?"
+  reviewed: false
+  evidence: []
+  note: "S02 mentions bladder cancer for pioglitazone only."
