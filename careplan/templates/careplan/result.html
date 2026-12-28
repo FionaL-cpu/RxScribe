@@ -11,7 +11,7 @@
   Generated {{ order.created_at|date:"Y-m-d H:i" }} UTC by {{ order.model_used }}{% if order.prompt_version %}, prompt {{ order.prompt_version }}{% endif %}
 </p>
 
-{% if not order.is_grounded %}
+{% if order.care_plan and not order.is_grounded %}
   <p class="note">
     <b>No knowledge base evidence was used for this care plan</b>{% if order.evidence_status %}
     ({{ order.evidence_status }}){% endif %}.
@@ -21,7 +21,32 @@
 {% endif %}
 
 <h2>Care plan</h2>
-<pre>{{ order.care_plan }}</pre>
+{% if order.care_plan %}
+  <pre>{{ order.care_plan }}</pre>
+{% else %}
+  <p class="note">
+    <b>No care plan was produced ({{ order.generation_status }}).</b>
+    {% if order.generation_status == "parse_failed" %}
+      No answer from the model passed validation. The raw output is kept below
+      for investigation only; do not use it as a care plan.
+    {% elif order.generation_status == "api_failed" %}
+      The call to the model failed or was refused. The order itself is saved.
+    {% endif %}
+  </p>
+{% endif %}
+
+{% if order.attempts %}
+  <details{% if not order.care_plan %} open{% endif %}>
+    <summary>Generation attempts ({{ order.attempts|length }})</summary>
+    {% for attempt in order.attempts %}
+      <h3>Attempt {{ forloop.counter }}: {% if attempt.errors %}failed{% else %}passed{% endif %}</h3>
+      {% if attempt.errors %}
+        <ul>{% for error in attempt.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if attempt.raw_output %}<pre>{{ attempt.raw_output }}</pre>{% endif %}
+    {% endfor %}
+  </details>
+{% endif %}
 
 {% if order.evidence.chunks %}
   <h2>References used ({{ order.evidence.chunks|length }} passages)</h2>

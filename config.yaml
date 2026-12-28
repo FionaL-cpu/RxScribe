@@ -2,12 +2,18 @@
 
 llm:
   model: claude-sonnet-5-5
-  max_tokens: 4000
+  # Thinking counts toward this too, so it has to be well above the length of the
+  # care plan. An answer that is cut off is not valid JSON.
+  max_tokens: 16000
+  # Extra calls when the answer does not match careplan/llm/schema.py.
+  max_retries: 2
 
 prompts:
   # Active version of each prompt. Must match a folder under
   # careplan/llm/prompts/<name>/. Change this line to switch or roll back.
-  care_plan: v2
+  # The code expects JSON since v3; v1 and v2 ask for plain text and are kept
+  # only as a record of what older orders were generated with.
+  care_plan: v3
 
 embedding:
   # Used by rag/step6_embed.py and by dense search.

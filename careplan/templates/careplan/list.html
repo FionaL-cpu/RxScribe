@@ -2,7 +2,7 @@
 {% block content %}
 <h1>History</h1>
 <table>
-  <tr><th>#</th><th>Time (UTC)</th><th>Patient</th><th>MRN</th><th>Medication</th><th>Model</th></tr>
+  <tr><th>#</th><th>Time (UTC)</th><th>Patient</th><th>MRN</th><th>Medication</th><th>Model</th><th>Status</th></tr>
   {% for o in orders %}
   <tr>
     <td><a href="/orders/{{ o.pk }}/">{{ o.pk }}</a></td>
@@ -11,9 +11,10 @@
     <td>{{ o.mrn }}</td>
     <td>{{ o.medication }} {{ o.dose }}</td>
     <td>{{ o.model_used }}</td>
+    <td>{{ o.generation_status }}</td>
   </tr>
   {% empty %}
-  <tr><td colspan="6">No orders yet.</td></tr>
+  <tr><td colspan="7">No orders yet.</td></tr>
   {% endfor %}
 </table>
 {% endblock %}

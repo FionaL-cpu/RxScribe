@@ -12,6 +12,8 @@ def new_order(request):
             order = form.save()
             result = generate_care_plan(order)
             order.care_plan = result.care_plan
+            order.generation_status = result.status
+            order.attempts = result.attempts
             order.model_used = result.model
             order.prompt_version = result.prompt_version
             order.evidence = result.evidence

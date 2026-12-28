@@ -2,6 +2,15 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
+class GenerationStatus(models.TextChoices):
+    """How generating the care plan went. Not the review state (draft, signed)."""
+
+    PENDING = "pending"
+    SUCCEEDED = "succeeded"
+    PARSE_FAILED = "parse_failed"  # the LLM answered, but never with a valid plan
+    API_FAILED = "api_failed"  # the call failed, or the LLM refused
+
+
 class Order(models.Model):
     patient_name = models.CharField(max_length=200)
     mrn = models.CharField(max_length=20)
@@ -35,6 +44,12 @@ class Order(models.Model):
     medical_record = models.TextField()
 
     care_plan = models.TextField(blank=True)
+    generation_status = models.CharField(
+        max_length=20, choices=GenerationStatus.choices, default=GenerationStatus.PENDING
+    )
+    # One entry per LLM call: raw output, stop reason and errors. All are kept,
+    # including the failed ones, so a parse_failed order can be investigated.
+    attempts = models.JSONField(default=list, blank=True)
     model_used = models.CharField(max_length=100, blank=True)
     prompt_version = models.CharField(max_length=50, blank=True, default="")
     # Which queries ran and which passages came back. Without this a care plan

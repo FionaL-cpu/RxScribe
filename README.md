@@ -1,10 +1,10 @@
 # RxScribe
 
-Minimal prototype: a Django form takes patient and order info, calls the Claude API synchronously, and shows a pharmacist care plan (Problem list / Goals / Pharmacist interventions / Monitoring plan).
+Minimal prototype: a Django form takes patient and order info, calls the Claude API synchronously, and shows a pharmacist care plan (Patient summary / Problem list / Goals / Pharmacist interventions / Monitoring plan).
 
 > **Fictional data only.** Never enter real patient information (PHI).
 
-This build intentionally has no auth, validation, duplicate checks, queues or tests. It exists to observe LLM output quality and hallucinations.
+This build intentionally has no auth, input validation, duplicate checks or queues. It exists to observe LLM output quality and hallucinations.
 
 Generated care plans are drafts for a pharmacist to check, not output to use as it stands.
 An early run invented a drug interaction that does not exist, which is why the knowledge base
@@ -126,13 +126,15 @@ every question that still needs a human read.
 
 ### From an order to a care plan
 
-Generation retrieves first, then calls the model once:
+Generation retrieves first, then calls the model:
 
 ```
 order -> careplan/retrieval.py  build one query per clinical question
                                 run each against Postgres, fuse, cap by tokens
-      -> careplan/llm/prompts/care_plan/v2  references + patient record
-      -> Claude -> care plan with a paragraph id after each factual claim
+      -> careplan/llm/prompts/care_plan/v3  references + patient record
+      -> Claude -> JSON with a paragraph id after each factual claim
+      -> careplan/llm/schema.py   validate; on failure send the errors back
+      -> careplan/llm/render.py   plain text care plan
 ```
 
 Check the retrieval half without submitting a form:
@@ -158,15 +160,44 @@ page say that every clinical statement in it is unverified model knowledge.
 **A citation means the model claimed a passage supports a statement. Nothing yet
 verifies that the passage says it.** See [docs/rag-design.md](docs/rag-design.md).
 
+### Structured output and retries
+
+`CarePlan` in `careplan/llm/schema.py` defines the structure. It is sent to the
+API as `output_config.format`, so the model is constrained to it while writing,
+and the answer is validated against it again, because the API does not enforce
+number ranges or text length.
+
+When validation fails, the errors are sent back and the model answers again, at
+most `max_retries` times (2, in `config.yaml`). `Order.generation_status` records
+the result:
+
+| Status | Meaning |
+|---|---|
+| `succeeded` | A valid care plan is in `care_plan` |
+| `parse_failed` | No answer passed validation; `care_plan` is empty |
+| `api_failed` | The API call failed, or the model refused |
+| `pending` | Generation did not finish |
+
+`Order.attempts` keeps the raw output and the errors of every call.
+
+**Validation checks structure only.** A care plan that passes can still be
+clinically wrong.
+
+Run the tests, with the containers up:
+
+```
+docker compose exec web python manage.py test careplan
+```
+
 ## Configuration and prompts
 
-`config.yaml` sets the model, `max_tokens` and the active version of each prompt. It is read on every generation, so changes apply without a restart. Secrets stay in `.env`.
+`config.yaml` sets the model, `max_tokens`, `max_retries` and the active version of each prompt. It is read on every generation, so changes apply without a restart. Secrets stay in `.env`.
 
 Prompts live in `careplan/llm/prompts/<name>/<version>/` as `system.txt` and `user.txt`. Variables are written as `$name`; write a literal dollar sign as `$$`.
 
 To change a prompt:
 
-1. Copy the current version folder, e.g. `care_plan/v1` to `care_plan/v2`, and edit the copy. Do not edit a version that has already been used.
-2. Set `care_plan: v2` in `config.yaml`. Set it back to `v1` to roll back.
+1. Copy the current version folder, e.g. `care_plan/v3` to `care_plan/v4`, and edit the copy. Do not edit a version that has already been used.
+2. Set `care_plan: v4` in `config.yaml`. Set it back to `v3` to roll back. Versions before v3 ask for plain text and no longer match the code.
 
 Each order stores the version it was generated with, e.g. `v1-b083a3c2`. The suffix is a hash of the prompt files, so it changes if a version is edited in place.
