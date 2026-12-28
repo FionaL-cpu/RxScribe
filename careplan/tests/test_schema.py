@@ -21,21 +21,13 @@ VALID = {
             "rationale": None,
         }
     ],
-    "patient_summary": {
-        "overview": "58-year-old starting dapagliflozin.",
-        "age": 58,
-        "weight_kg": 82.5,
-        "egfr": 38,
-        "potassium": 4.6,
-        "allergies": None,
-    },
+    "patient_summary": {"overview": "Starting dapagliflozin for kidney protection."},
 }
 
 
 class ValidateCarePlanTests(SimpleTestCase):
     def setUp(self):
         self.data = copy.deepcopy(VALID)
-        self.summary = self.data["patient_summary"]
 
     def errors(self, raw=None):
         """Validate, expect failure, and return {field: FieldError}."""
@@ -49,7 +41,7 @@ class ValidateCarePlanTests(SimpleTestCase):
 
     def test_code_fence_is_removed(self):
         plan = validate_care_plan(f"```json\n{json.dumps(VALID, indent=2)}\n```\n")
-        self.assertEqual(plan.patient_summary.age, 58)
+        self.assertEqual(plan.model_dump(), VALID)
 
     # Missing fields
 
@@ -66,10 +58,10 @@ class ValidateCarePlanTests(SimpleTestCase):
         self.assertEqual(self.errors()["goals[1].description"].code, "missing")
 
     def test_value_may_be_null_but_not_absent(self):
-        self.summary["egfr"] = None
-        self.assertIsNone(validate_care_plan(self.data).patient_summary.egfr)
-        del self.summary["egfr"]
-        self.assertEqual(self.errors()["patient_summary.egfr"].code, "missing")
+        self.data["goals"][0]["target"] = None
+        self.assertIsNone(validate_care_plan(self.data).goals[0].target)
+        del self.data["goals"][0]["target"]
+        self.assertEqual(self.errors()["goals[0].target"].code, "missing")
 
     def test_empty_section_and_blank_text_are_errors(self):
         self.data["problems"] = []
@@ -78,41 +70,36 @@ class ValidateCarePlanTests(SimpleTestCase):
 
     # Type conversion
 
-    def test_safe_conversions(self):
-        self.summary.update(age="58", weight_kg="82.5", egfr=38.0)
+    def test_number_becomes_text(self):
         self.data["goals"][0]["target"] = 7
         for raw in (self.data, json.dumps(self.data)):
-            plan = validate_care_plan(raw)
-            summary = plan.patient_summary
-            self.assertEqual((summary.age, summary.weight_kg, summary.egfr), (58, 82.5, 38))
-            self.assertIs(type(summary.age), int)
-            self.assertEqual(plan.goals[0].target, "7")
+            self.assertEqual(validate_care_plan(raw).goals[0].target, "7")
 
-    def test_unsafe_conversions_are_errors(self):
-        for value in ("58 years", "fifty-eight", 58.5, "58.5", True, [58]):
+    def test_other_types_are_not_converted_to_text(self):
+        for value in (True, ["7"], {"value": 7}):
             with self.subTest(value):
-                self.summary["age"] = value
-                self.assertEqual(self.errors()["patient_summary.age"].received, value)
+                self.data["goals"][0]["target"] = value
+                self.assertEqual(self.errors()["goals[0].target"].received, value)
 
-    def test_out_of_range_value_is_an_error(self):
-        self.summary["potassium"] = "46"
-        self.assertEqual(self.errors()["patient_summary.potassium"].code, "less_than_equal")
+    def test_patient_values_are_not_accepted_from_the_llm(self):
+        self.data["patient_summary"]["egfr"] = 58
+        self.assertEqual(self.errors()["patient_summary.egfr"].code, "extra_forbidden")
 
     # Error reporting
 
     def test_all_errors_are_reported_together(self):
         del self.data["goals"]
-        self.summary["age"] = "unknown"
+        self.data["problems"][0]["description"] = ["CKD"]
         self.data["follow_up"] = ["Call in two weeks"]
         with self.assertRaises(CarePlanValidationError) as caught:
             validate_care_plan(self.data)
         fields = {error.field for error in caught.exception.errors}
-        self.assertEqual(fields, {"goals", "patient_summary.age", "follow_up"})
-        self.assertIn("patient_summary.age: ", str(caught.exception))
-        self.assertIn("'unknown'", str(caught.exception))
+        self.assertEqual(fields, {"goals", "problems[0].description", "follow_up"})
+        self.assertIn("problems[0].description: ", str(caught.exception))
+        self.assertIn("['CKD']", str(caught.exception))
 
     def test_broken_json_is_an_error(self):
-        for raw in (json.dumps(VALID)[:80], "Here is the care plan:", "", '{"age": NaN}'):
+        for raw in (json.dumps(VALID)[:80], "Here is the care plan:", ""):
             with self.subTest(raw):
                 self.assertTrue(self.errors(raw))
         self.assertEqual(self.errors(json.dumps(VALID)[:80])["(root)"].code, "json_invalid")

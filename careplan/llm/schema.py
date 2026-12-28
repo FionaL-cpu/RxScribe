@@ -12,18 +12,9 @@ import re
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
-
-
-def _reject_bool(value):
-    # Python treats True as 1, so without this `"age": true` would become age 1.
-    if isinstance(value, bool):
-        raise ValueError("expected a number, got a boolean")
-    return value
-
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 Text = Annotated[str, Field(min_length=1)]
-NotBool = BeforeValidator(_reject_bool)
 
 
 class _Section(BaseModel):
@@ -33,13 +24,11 @@ class _Section(BaseModel):
         extra="forbid",
         str_strip_whitespace=True,
         coerce_numbers_to_str=True,
-        allow_inf_nan=False,
     )
 
 
 # No field has a default, so every key must be present; null means "nothing to
-# say" or "not provided". That separates a value nobody measured from one the
-# LLM forgot.
+# say". That separates an empty field from one the LLM forgot.
 
 
 class Problem(_Section):
@@ -67,13 +56,9 @@ class MonitoringItem(_Section):
 
 
 class PatientSummary(_Section):
+    # Age, weight, eGFR, potassium and allergies are not here on purpose: they are
+    # known from the Order, so render.py prints them and the LLM cannot miscopy them.
     overview: Text
-    # Ranges match the Order model.
-    age: Annotated[int, Field(ge=0, le=120), NotBool] | None
-    weight_kg: Annotated[float, Field(ge=1, le=400), NotBool] | None
-    egfr: Annotated[int, Field(ge=0, le=200), NotBool] | None
-    potassium: Annotated[float, Field(ge=1.0, le=9.9), NotBool] | None
-    allergies: Text | None
 
 
 class CarePlan(_Section):
@@ -129,7 +114,7 @@ def _strip_code_fence(text):
 def validate_care_plan(raw: str | dict) -> CarePlan:
     """Check LLM output, given as JSON text or as an already parsed dict.
 
-    Safe conversions are applied ("58" becomes 58). Raises
+    Safe conversions are applied (the number 7 becomes "7"). Raises
     CarePlanValidationError listing every bad field, not just the first.
     """
     try:

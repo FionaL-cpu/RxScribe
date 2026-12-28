@@ -14,21 +14,20 @@ def _item(text, **details):
     return "\n".join(lines)
 
 
-def _value(label, value, unit=""):
-    return f"{label}: " + ("not provided" if value is None else f"{value}{unit}")
+def render_care_plan(plan, order_values, grounded):
+    """`order_values` are the prompt variables, which come from the Order.
 
-
-def render_care_plan(plan, grounded):
-    """The two warnings are added here so they never depend on the LLM."""
-    summary = plan.patient_summary
+    The patient values and the two warnings are added here so they never depend
+    on the LLM.
+    """
     sections = [
         ("Patient summary", [
-            summary.overview,
-            _value("Age", summary.age, " years"),
-            _value("Weight", summary.weight_kg, " kg"),
-            _value("eGFR", summary.egfr, " mL/min/1.73 m2"),
-            _value("Potassium", summary.potassium, " mmol/L"),
-            _value("Allergies", summary.allergies),
+            plan.patient_summary.overview,
+            f"Age: {order_values['age']}",
+            f"Weight: {order_values['weight_kg']}",
+            f"eGFR: {order_values['egfr']}",
+            f"Potassium: {order_values['potassium']}",
+            f"Allergies: {order_values['allergies']}",
         ]),
         ("Problem list", [_item(p.description, evidence=p.evidence) for p in plan.problems]),
         ("Goals", [

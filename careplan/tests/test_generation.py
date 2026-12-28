@@ -15,7 +15,7 @@ from .test_schema import VALID
 
 GOOD = json.dumps(VALID)
 _bad = copy.deepcopy(VALID)
-_bad["patient_summary"]["potassium"] = 46
+_bad["goals"][0]["description"] = ""
 BAD = json.dumps(_bad)
 
 
@@ -55,7 +55,10 @@ class GenerateCarePlanTests(SimpleTestCase):
         api, retrieval = patched(self.llm)
         with api, retrieval:
             return generate_care_plan(
-                Order(patient_name="Test Patient", mrn="00000001", medication="dapagliflozin")
+                Order(
+                    patient_name="Test Patient", mrn="00000001", medication="dapagliflozin",
+                    egfr=38, potassium=5.2,
+                )
             )
 
     def test_valid_first_answer(self):
@@ -71,6 +74,11 @@ class GenerateCarePlanTests(SimpleTestCase):
         self.assertTrue(text.startswith(NO_REFERENCES))
         self.assertTrue(text.endswith(DISCLAIMER))
 
+    def test_patient_values_come_from_the_order(self):
+        text = self.generate(reply(GOOD)).care_plan
+        self.assertIn("eGFR: 38 mL/min/1.73 m2\nPotassium: 5.2 mmol/L\n", text)
+        self.assertIn("Weight: not provided\n", text)
+
     def test_errors_are_fed_back_and_the_second_answer_is_used(self):
         result = self.generate(reply(BAD), reply(GOOD))
         self.assertEqual(result.status, "succeeded")
@@ -78,7 +86,7 @@ class GenerateCarePlanTests(SimpleTestCase):
         first, second = (call["messages"] for call in self.llm.calls)
         self.assertEqual(second[:1], first)
         self.assertEqual(second[1]["content"][0].text, BAD)
-        self.assertIn("patient_summary.potassium", second[2]["content"])
+        self.assertIn("goals[0].description", second[2]["content"])
 
     def test_three_bad_answers_end_as_parse_failed_with_raw_output(self):
         result = self.generate(reply(BAD), reply("not json"), reply(BAD))

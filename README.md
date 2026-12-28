@@ -131,10 +131,10 @@ Generation retrieves first, then calls the model:
 ```
 order -> careplan/retrieval.py  build one query per clinical question
                                 run each against Postgres, fuse, cap by tokens
-      -> careplan/llm/prompts/care_plan/v3  references + patient record
+      -> careplan/llm/prompts/care_plan/v4  references + patient record
       -> Claude -> JSON with a paragraph id after each factual claim
       -> careplan/llm/schema.py   validate; on failure send the errors back
-      -> careplan/llm/render.py   plain text care plan
+      -> careplan/llm/render.py   plain text care plan, patient values from the order
 ```
 
 Check the retrieval half without submitting a form:
@@ -165,7 +165,12 @@ verifies that the passage says it.** See [docs/rag-design.md](docs/rag-design.md
 `CarePlan` in `careplan/llm/schema.py` defines the structure. It is sent to the
 API as `output_config.format`, so the model is constrained to it while writing,
 and the answer is validated against it again, because the API does not enforce
-number ranges or text length.
+text length.
+
+Age, weight, eGFR, potassium and allergies are not in the schema. They are known
+from the order, so the code prints them. They are as correct as the order form:
+the prompt asks the model to point out values that are missing from the order or
+differ from the patient records, but it may miss some.
 
 When validation fails, the errors are sent back and the model answers again, at
 most `max_retries` times (2, in `config.yaml`). `Order.generation_status` records
@@ -197,7 +202,7 @@ Prompts live in `careplan/llm/prompts/<name>/<version>/` as `system.txt` and `us
 
 To change a prompt:
 
-1. Copy the current version folder, e.g. `care_plan/v3` to `care_plan/v4`, and edit the copy. Do not edit a version that has already been used.
-2. Set `care_plan: v4` in `config.yaml`. Set it back to `v3` to roll back. Versions before v3 ask for plain text and no longer match the code.
+1. Copy the current version folder, e.g. `care_plan/v4` to `care_plan/v5`, and edit the copy. Do not edit a version that has already been used.
+2. Set `care_plan: v5` in `config.yaml`. Set it back to `v4` to roll back. Versions before v4 no longer match the schema in the code.
 
 Each order stores the version it was generated with, e.g. `v1-b083a3c2`. The suffix is a hash of the prompt files, so it changes if a version is edited in place.

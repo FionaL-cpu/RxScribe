@@ -11,7 +11,7 @@ from .render import render_care_plan
 from .schema import CarePlan, CarePlanValidationError, validate_care_plan
 
 # The API constrains the answer to this schema while the LLM writes it. It does
-# not enforce number ranges or text length, so the answer is validated as well.
+# not enforce text length, so the answer is validated as well.
 SCHEMA = anthropic.transform_schema(CarePlan)
 
 MAX_TOKENS_CEILING = 32000  # how far a cut-off answer may raise max_tokens
@@ -133,16 +133,15 @@ def generate_care_plan(order):
     llm = config["llm"]
 
     evidence, evidence_status, queries = gather_evidence(order)
-    prompt = PromptManager(config["prompts"]).render(
-        "care_plan", _values(order, render_references(evidence))
-    )
+    values = _values(order, render_references(evidence))
+    prompt = PromptManager(config["prompts"]).render("care_plan", values)
 
     plan, status, attempts = _generate_valid_plan(
         anthropic.Anthropic(),  # reads ANTHROPIC_API_KEY from env
         llm["model"], llm["max_tokens"], llm["max_retries"], prompt,
     )
     return Generation(
-        care_plan=render_care_plan(plan, grounded=bool(evidence)) if plan else "",
+        care_plan=render_care_plan(plan, values, grounded=bool(evidence)) if plan else "",
         status=status,
         attempts=attempts,
         model=llm["model"],

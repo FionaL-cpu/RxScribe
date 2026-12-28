@@ -11,9 +11,9 @@ llm:
 prompts:
   # Active version of each prompt. Must match a folder under
   # careplan/llm/prompts/<name>/. Change this line to switch or roll back.
-  # The code expects JSON since v3; v1 and v2 ask for plain text and are kept
-  # only as a record of what older orders were generated with.
-  care_plan: v3
+  # Versions before v4 no longer match careplan/llm/schema.py. They are kept as a
+  # record of what older orders were generated with.
+  care_plan: v4
 
 embedding:
   # Used by rag/step6_embed.py and by dense search.
