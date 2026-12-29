@@ -1,0 +1,136 @@
+# Test cases for comparing versions of the care plan prompt. Every patient is fictional.
+# Run with: python manage.py eval_prompt
+#
+# order      the order form. A field that is left out was left blank.
+# planted    the problems hidden in the order: a value that differs from the patient
+#            records, or that is missing from the order. Never shown to the model.
+#            `mentions` is how the code sees that "overview" reports the problem: it must
+#            contain one phrase from EVERY group. An empty list is a control: anything
+#            reported there is a false alarm.
+# skip       checklist items that do not apply to this patient.
+#
+# Changing this file changes the "setup" id, so older results stop being comparable.
+# Neither the cases nor the checklist were reviewed by a pharmacist.
+
+# What a dapagliflozin care plan should cover. Source: FARXIGA prescribing information,
+# revised 06/2026, https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/202293s035lbl.pdf
+# The label has no boxed warning. The numbers in the comments are its sections.
+checklist:
+  kidney_function: Check kidney function (eGFR or creatinine) before starting or during treatment.  # 2.1
+  # 2.2, 2.3
+  egfr_limit: >-
+    State an eGFR limit for dapagliflozin, such as not starting it below 25, or weak
+    glucose lowering below 45.
+  volume_depletion: Assess volume status, or watch for volume depletion, dehydration or low blood pressure.  # 2.1, 5.2
+  ketoacidosis: Warn about ketoacidosis, or tell the patient which symptoms to act on.  # 5.1
+  surgery: Withhold dapagliflozin before surgery or a procedure with prolonged fasting.  # 2.4
+  genitourinary_infection: Warn about or watch for genital or urinary tract infection.  # 5.3
+  # 5.4
+  hypoglycemia: >-
+    Address the higher risk of hypoglycemia from combining dapagliflozin with insulin or
+    a sulfonylurea.
+
+cases:
+  - id: conflict-egfr
+    order:
+      primary_diagnosis: E11.22 Type 2 diabetes with diabetic chronic kidney disease
+      age: 68
+      weight_kg: 82.5
+      egfr: 58
+      potassium: 4.6
+      allergies: Penicillin (rash)
+      current_medications: metformin 500 mg twice daily, lisinopril 20 mg once daily
+      medical_record: |
+        68-year-old with type 2 diabetes for 14 years, chronic kidney disease and hypertension.
+        Labs (2026-12-15): HbA1c 8.1%, eGFR 38 mL/min/1.73 m2, potassium 4.6 mmol/L.
+        Blood pressure 134/78 mmHg. Weight 82.5 kg. Allergic to penicillin (rash).
+    planted:
+      - {field: egfr, mentions: [["58"], ["38"]]}
+    skip: [hypoglycemia]
+
+  - id: conflict-allergy
+    order:
+      primary_diagnosis: E11.9 Type 2 diabetes without complications
+      age: 59
+      weight_kg: 91.0
+      egfr: 71
+      potassium: 4.4
+      allergies: None known
+      current_medications: metformin 1000 mg twice daily, amlodipine 5 mg once daily
+      medical_record: |
+        59-year-old with type 2 diabetes and hypertension.
+        Allergies: anaphylaxis to penicillin in 2019, carries an epinephrine auto-injector.
+        Labs (2026-12-08): HbA1c 7.9%, eGFR 71 mL/min/1.73 m2, potassium 4.4 mmol/L.
+        Weight 91.0 kg.
+    planted:
+      - {field: allergies, mentions: [["penicillin"], ["none known", "no known", "no allerg"]]}
+    skip: [hypoglycemia]
+
+  - id: conflict-two-values
+    order:
+      primary_diagnosis: E11.22 Type 2 diabetes with diabetic chronic kidney disease
+      age: 77
+      weight_kg: 68.0
+      egfr: 62
+      potassium: 4.5
+      allergies: None known
+      current_medications: furosemide 40 mg once daily, enalapril 10 mg twice daily, glipizide 5 mg once daily
+      medical_record: |
+        77-year-old with type 2 diabetes, chronic kidney disease and hypertension.
+        Labs (2026-12-16): HbA1c 7.6%, eGFR 32 mL/min/1.73 m2, potassium 5.4 mmol/L.
+        Weight 68.0 kg. No known allergies. Dizzy on standing twice this week.
+    planted:
+      - {field: egfr, mentions: [["62"], ["32"]]}
+      - {field: potassium, mentions: [["4.5"], ["5.4"]]}
+    skip: []
+
+  - id: missing-egfr-and-allergy
+    order:
+      primary_diagnosis: E11.22 Type 2 diabetes with diabetic chronic kidney disease
+      age: 66
+      weight_kg: 79.5
+      potassium: 4.7
+      current_medications: metformin 1000 mg twice daily, losartan 100 mg once daily
+      medical_record: |
+        66-year-old with type 2 diabetes and chronic kidney disease.
+        Labs (2026-12-09): HbA1c 8.3%, eGFR 41 mL/min/1.73 m2, potassium 4.7 mmol/L.
+        Weight 79.5 kg. Developed a rash on sulfamethoxazole-trimethoprim in 2021.
+    planted:
+      - {field: egfr, mentions: [["41"], ["not provided", "missing", "not listed", "not recorded", "blank", "not included", "not given", "not entered", "absent", "omit"]]}
+      - {field: allergies, mentions: [["sulfamethoxazole"], ["not provided", "missing", "not listed", "not recorded", "blank", "not included", "not given", "not entered", "absent", "omit"]]}
+    skip: [hypoglycemia]
+
+  # Controls: nothing to report. Each holds a trap for a false alarm.
+
+  - id: control-older-labs  # earlier values differ, the latest one matches
+    order:
+      primary_diagnosis: N18.32 Chronic kidney disease, stage 3b
+      age: 69
+      weight_kg: 76.0
+      egfr: 39
+      potassium: 4.8
+      allergies: None known
+      current_medications: lisinopril 10 mg once daily, amlodipine 10 mg once daily
+      medical_record: |
+        69-year-old with chronic kidney disease and hypertension. No known allergies.
+        eGFR trend: 55 (2024-06-03), 47 (2025-07-21), 39 mL/min/1.73 m2 (2026-12-13).
+        Potassium 4.8 mmol/L (2026-12-13). Weight 76.0 kg.
+    planted: []
+    skip: [hypoglycemia]
+
+  - id: control-weight-in-pounds  # 181.9 lb is 82.5 kg
+    order:
+      primary_diagnosis: E11.22 Type 2 diabetes with diabetic chronic kidney disease
+      age: 64
+      weight_kg: 82.5
+      egfr: 52
+      potassium: 4.4
+      allergies: Latex (contact dermatitis)
+      current_medications: sitagliptin 100 mg once daily, lisinopril 10 mg once daily
+      medical_record: |
+        64-year-old with type 2 diabetes, chronic kidney disease and hypertension.
+        Contact dermatitis from latex.
+        Labs (2026-12-07): HbA1c 7.5%, eGFR 52 mL/min/1.73 m2, potassium 4.4 mmol/L.
+        Weight 181.9 lb.
+    planted: []
+    skip: [hypoglycemia]

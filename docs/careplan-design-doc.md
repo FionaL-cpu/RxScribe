@@ -2,13 +2,14 @@
 
 | | |
 | --- | --- |
-| Status | Draft v0.7.2, pending review |
+| Status | Draft v0.7.3, pending review |
 | Date | 2026-12-18 |
 | Scope | Personal project. Fictional data only, no real PHI. |
 
 > Legend: **[Confirmed]** = decided. **[Proposed]** = a suggestion, to be confirmed (implemented as the default unless rejected). **[Deferred]** = confirmed out of MVP scope for now. **[Open]** = undecided, listed in Section 13.
 
 ### Change log
+- v0.7.3: prompt evaluation added (12.1), with the baseline of prompt v4.
 - v0.7.2: React + Vite confirmed as the future frontend, replacing Jinja2 + HTMX in the stack proposal (10.2).
 - v0.7.1: login and roles confirmed as planned but not built yet; LLM call log readable by admins only; service addresses fixed (10.1), with the API under `/api/v1/`.
 - v0.7: end state for voided orders renamed `superseded` → `voided`; README limitation updated with the agreed offline process (new copy at next pickup).
@@ -570,6 +571,53 @@ Audited actions (insert-only log): warning override (with reason), patient updat
 - LLM JSON: missing key, empty section, too few/many items → retry; renderer adds disclaimer; prompt shows `Not provided` for missing fields (snapshot tests). LLM mocked.
 
 **End to end**: intake with real-time hints → submit → generate → submit for review → return → edit → resubmit → sign → download; then void and re-enter same day.
+
+### 12.1 Prompt evaluation [Confirmed, built]
+
+The tests above check the code. This checks what the LLM writes, so that a new prompt version can be compared with the old one on the same orders. It is kept small on purpose: about $0.75 per prompt version.
+
+**Test set.** `careplan/evals/cases.yaml`: six fictional orders, all for dapagliflozin, the drug the knowledge base was first built for. Four hide six problems in total: a value in the order that differs from the patient records, or that is missing from the order. Two are controls with nothing to report, each with a trap: older lab values, and a weight in pounds. Each order runs once per prompt version.
+
+**Metrics**
+
+| Dimension | Metric | How it is measured |
+| --- | --- | --- |
+| Format | First-pass validation: the first answer matches the schema | LLM call log |
+| Accuracy | Planted problems found: the overview states the conflict or the missing value | Code, against the answer key |
+| Accuracy | False alarms: a control order for which the overview reports a problem | LLM judge |
+| Accuracy | Grounded items: a `monitoring_plan` item cites only ids that were in the prompt, or is marked as not covered by the references | Code |
+| Coverage | Checklist: seven points from the FDA label (revised 06/2026), one of which applies only with insulin or a sulfonylurea | LLM judge, yes or no per point, with a quote that must exist in the care plan |
+| Cost | Output tokens and USD per care plan | LLM call log |
+
+The judge is a small, cheap model (`eval.judge_model` in `config.yaml`). It answers yes or no and gives no 1 to 10 score, because such a score is hard to check.
+
+**Rule for switching to a new prompt version.** Validation must not get worse. Planted problems found, false alarms, grounded items and coverage must not get worse either, and at least one must clearly improve. A difference of one item is noise. If the two versions tie, take the cheaper one. The metrics are not added up into one score: saved tokens cannot make up for an invented drug interaction.
+
+**Baseline: prompt v4, `claude-sonnet-5-5`, 2026-12-29, six care plans**
+
+| Metric | Script | After reading the plans |
+| --- | --- | --- |
+| First-pass validation | 6/6 | 6/6 |
+| Planted problems found | 6/6 | 6/6 |
+| False alarms | 2/2 | 0/2 |
+| Grounded items | 50/51 | 50/51 |
+| Checklist coverage | 35/37 | 36/37 |
+| Output tokens per plan | 6,744 | 6,744 |
+| Cost per plan | $0.125 | $0.125 |
+
+The four faults reported by the judge were checked against the full text; its "covered" answers were not all re-checked. Three of the four were mistakes of the judge:
+- Both false alarms. The overviews say that a test the order does not ask for (uACR) is not on file, which is not a problem in the order. The question given to the judge was too broad. It has not been changed, so the same mistake can return in a later run.
+- One "kidney function not checked". The plan asks to confirm the eGFR before dispensing and lists it for monitoring.
+
+The point v4 really missed: the plan for `conflict-two-values` does not say to stop the drug before surgery.
+
+**Limits**
+- It does not show that a care plan is clinically correct. No pharmacist reviewed the cases, the checklist or the plans.
+- A grounded item cites an id that exists. Whether the passage supports the sentence is not checked, and only `monitoring_plan` is covered. One person should read one plan per prompt version and look for invented statements.
+- Six orders and one run each show large differences only. One of six planted problems is 17 percentage points.
+- v4 already scores close to the maximum, so this set can show that a new prompt is worse, but hardly that it is better.
+- Results can be compared only when the cases, the scoring code, the models and the retrieved passages are the same. The `setup` id in `careplan/evals/results.jsonl` changes when one of them does.
+- Length is not scored. The v4 plans have about 1,600 to 1,900 words, against the 400 to 700 proposed in 8.3.
 
 ## 13. Open Items
 

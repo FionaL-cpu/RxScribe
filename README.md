@@ -195,6 +195,40 @@ Run the tests, with the containers up:
 docker compose exec web python manage.py test careplan
 ```
 
+## Measuring the prompt
+
+Six fictional dapagliflozin orders with a known answer key, run once per prompt version, about
+$0.75 a run. Four orders hide six problems (a value that differs from the patient records, or is
+missing from the order); two are controls with nothing to report.
+
+```
+docker compose exec web python manage.py eval_prompt --case conflict-egfr   # one case, not saved
+docker compose exec web python manage.py eval_prompt                        # all six, saved
+docker compose exec web python manage.py eval_prompt --history              # compare saved runs
+```
+
+Baseline, prompt v4 on `claude-sonnet-5-5`, 2026-12-29:
+
+| Metric | Script | After reading the plans |
+|---|---|---|
+| First answer passes schema validation | 6/6 | 6/6 |
+| Hidden problems reported | 6/6 | 6/6 |
+| False alarms on the controls | 2/2 | 0/2 |
+| Monitoring items with a real reference id, or marked as not covered | 50/51 | 50/51 |
+| Points from the FDA label covered | 35/37 | 36/37 |
+| Output tokens and cost per care plan | 6,744, $0.125 | same |
+
+A small model answers the false alarm and label questions. Three of the four faults it reported
+were its own mistakes. **Read the care plan before trusting a "NO" or a false alarm.** The point v4 really missed:
+one plan does not say to stop the drug before surgery.
+
+**These numbers do not show that a care plan is clinically correct.** Six orders and one run
+find large differences only. The method, the rule for switching prompts and the limits are in
+[docs/careplan-design-doc.md](docs/careplan-design-doc.md), section 12.1.
+
+The orders of a run stay in the database, named `EVAL <case>`. They cannot be deleted, because
+the call log is append-only.
+
 ## LLM call log
 
 Every LLM call is recorded, for debugging and audit, in two tables:
@@ -236,5 +270,6 @@ To change a prompt:
 
 1. Copy the current version folder, e.g. `care_plan/v4` to `care_plan/v5`, and edit the copy. Do not edit a version that has already been used.
 2. Set `care_plan: v5` in `config.yaml`. Set it back to `v4` to roll back. Versions before v4 no longer match the schema in the code.
+3. Run `eval_prompt` and compare it with the previous version, see [Measuring the prompt](#measuring-the-prompt).
 
 Each order stores the version it was generated with, e.g. `v1-b083a3c2`. The suffix is a hash of the prompt files, so it changes if a version is edited in place.
