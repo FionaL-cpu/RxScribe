@@ -12,6 +12,10 @@ CHUNKS_FILE = DERIVED_DIR / "chunks.jsonl"
 
 # Sizes are in characters. English text is roughly 4 characters per token.
 CHARS_PER_TOKEN = 4
+# The LLM's tokenizer makes more tokens of the same text. Measured on one order with
+# claude-sonnet-5-5: 85,412 characters were billed as 35,238 tokens. That count includes
+# the JSON schema, so this overestimates slightly. LLMCall.input_tokens has the real count.
+LLM_CHARS_PER_TOKEN = 2.4
 TARGET_CHARS = 1600  # ~400 tokens: stop adding paragraphs once a chunk is this big
 OVERLAP_SENTENCES = 1  # used only when one long paragraph has to be cut
 

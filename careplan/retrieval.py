@@ -24,7 +24,7 @@ from rag.lexicon import DRUG_CLASS, find_tags
 # Classes whose dose or hypoglycemia risk changes with kidney function. Used to
 # keep the glucose-lowering query off drugs that are not glucose lowering.
 GLUCOSE_LOWERING = {"biguanide", "sulfonylurea", "insulin", "GLP-1 RA", "SGLT2 inhibitor"}
-from rag.settings import CHARS_PER_TOKEN, RRF_K, retrieval_config
+from rag.settings import LLM_CHARS_PER_TOKEN, RRF_K, retrieval_config
 
 # (key, template, applies). `applies` reads the context below; None means always.
 # Keep one clinical question per entry: that is the unit retrieval works on.
@@ -181,28 +181,27 @@ def gather_evidence(order):
             item.topics.append(topic)
             item.ranks[topic] = rank
 
-    evidence, budget = [], config["max_tokens"] * CHARS_PER_TOKEN
+    evidence, budget = [], config["max_tokens"] * LLM_CHARS_PER_TOKEN
     candidates = sorted(merged.values(), key=lambda e: (-e.score, e.chunk_id))
     for item in candidates:
-        if len(evidence) >= config["max_chunks"] or budget - len(item.text) < 0:
+        budget -= len(render_passage(item))
+        if len(evidence) >= config["max_chunks"] or budget < 0:
             break
-        budget -= len(item.text)
         evidence.append(item)
 
     status = "ok" if evidence else "no matching passages in the knowledge base"
     return evidence, status, queries, candidates[len(evidence):]
 
 
+def render_passage(e):
+    return f"[{e.citation}] {e.title}\nSection: {e.section}\n{e.text}"
+
+
 def render_references(evidence):
     """The block that goes into the prompt. One passage, one citable id."""
     if not evidence:
         return "No references were retrieved for this order."
-    return "\n\n".join(
-        f"[{e.citation}] {e.title}\n"
-        f"Section: {e.section}\n"
-        f"{e.text}"
-        for e in evidence
-    )
+    return "\n\n".join(render_passage(e) for e in evidence)
 
 
 def summarize(evidence, status, queries):
@@ -263,7 +262,7 @@ def main():
     print(f"{len(queries)} queries, status: {status}")
     for topic, query in queries.items():
         print(f"  [{topic}] {query}")
-    tokens = sum(len(e.text) for e in evidence) // CHARS_PER_TOKEN
+    tokens = round(len(render_references(evidence)) / LLM_CHARS_PER_TOKEN)
     print(f"\n{len(evidence)} passages, "
           f"{len({e.doc_id for e in evidence})} documents, ~{tokens:,} tokens, {len(dropped)} dropped")
     for e in evidence:

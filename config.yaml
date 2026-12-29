@@ -45,8 +45,10 @@ embedding:
 retrieval:
   # How much evidence one care plan may gather. Read on every generation.
   # chunks_per_query 5 was measured against 3: it found 76% of the labelled
-  # facts instead of 57%, for about 13.5k tokens instead of 7.8k. Raising it to
+  # facts instead of 57%, for about 1.7 times the tokens. Raising it to
   # 10 adds little, because what is still missing sits below rank 10.
   chunks_per_query: 5
   max_chunks: 80       # a hard stop, in case the topic list grows
-  max_tokens: 20000    # the references block is truncated to fit this
+  # The references block is cut to fit this, ids and titles included. Tokens are
+  # estimated from the length, see LLM_CHARS_PER_TOKEN in rag/settings.py.
+  max_tokens: 40000

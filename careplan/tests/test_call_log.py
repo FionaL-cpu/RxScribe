@@ -167,7 +167,8 @@ class RetrievalTraceTests(SimpleTestCase):
             medication="dapagliflozin", current_medications="", primary_diagnosis="",
             egfr=None, potassium=None, age=None,
         )
-        limits = {"chunks_per_query": 3, "max_chunks": 80, "max_tokens": 200}
+        # 1,224 characters: enough for the three texts (1,200), but not with their headings.
+        limits = {"chunks_per_query": 3, "max_chunks": 80, "max_tokens": 510}
         # A stand-in module, so the test does not need the knowledge base packages.
         with patch.dict("sys.modules", {"rag.step4_search": SimpleNamespace(search=search)}), \
                 patch("careplan.retrieval.retrieval_config", return_value=limits):
