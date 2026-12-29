@@ -255,7 +255,17 @@ curl "http://localhost:8000/api/llm-logs?order_id=123"
 
 Add `&include=content` for the prompts, the responses and the retrieval details.
 
-**The log holds full patient records, and this endpoint has no authentication**, like the
+Calls, tokens and cost over a period, in total and by day (UTC, both dates included):
+
+```
+curl "http://localhost:8000/api/llm-costs?start_date=2026-12-01&end_date=2026-12-31"
+```
+
+The cost of a call is fixed when it is logged, from `prices` in `config.yaml`. After switching to
+a new model, add its price there; calls without one are counted in `calls_without_price` and are
+missing from the cost. The small judge calls of `eval_prompt` are not in the log.
+
+**The log holds full patient records, and `/api/llm-logs` has no authentication**, like the
 order pages. Use it on your own machine, with fictional data only. A real deployment needs
 logins and roles, with the log readable by admins only, plus a retention policy and a way to
 delete old rows.
