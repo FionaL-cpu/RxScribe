@@ -29,6 +29,8 @@ from careplan.retrieval import gather_evidence
 FOLDER = settings.BASE_DIR / "careplan" / "evals"
 RESULTS_FILE = FOLDER / "results.jsonl"
 PREFIX = "EVAL "
+# Any other status, such as a failed API call, says nothing about the prompt.
+SCORED = (GenerationStatus.SUCCEEDED, GenerationStatus.PARSE_FAILED, GenerationStatus.TOOL_LIMIT)
 DRUG = {"medication": "dapagliflozin", "dose": "10 mg once daily", "mrn": "00000000"}
 
 
@@ -42,7 +44,7 @@ def generate(case):
 
 
 def score(case, order, checklist, judge_model, prices):
-    if order.generation_status not in (GenerationStatus.SUCCEEDED, GenerationStatus.PARSE_FAILED):
+    if order.generation_status not in SCORED:
         raise CommandError(
             f"Order {order.pk} is {order.generation_status}. That says nothing about the "
             "prompt, so this run is not scored."
@@ -52,16 +54,17 @@ def score(case, order, checklist, judge_model, prices):
 
     generation = order.llm_generations.get()
     calls = list(generation.calls.all())
+    first_answer = next(call for call in calls if call.outcome != LLMCall.Outcome.TOOL_USE)
     points = {key: text for key, text in checklist.items() if key not in case["skip"]}
     row = {
         "order": order.pk,
-        "first_pass": calls[0].outcome == LLMCall.Outcome.VALID,
+        "first_pass": first_answer.outcome == LLMCall.Outcome.VALID,
         "output_tokens": sum(call.output_tokens or 0 for call in calls),
         "cost_usd": float(sum(call.cost_usd or 0 for call in calls)),
         "false_alarm": False,
         "judge_cost_usd": 0.0,
     }
-    if order.generation_status == GenerationStatus.PARSE_FAILED:
+    if order.generation_status != GenerationStatus.SUCCEEDED:
         # No care plan counts as having found and covered nothing.
         return "", {
             **row, "planted": {p["field"]: False for p in case["planted"]},
@@ -115,7 +118,10 @@ def setup_id(orders, judge_model):
     parts = [(FOLDER / "cases.yaml").read_text(encoding="utf-8"),
              (FOLDER / "scoring.py").read_text(encoding="utf-8"), judge_model]
     for order in orders:
-        parts += [order.model_used, *(c["chunk_id"] for c in order.evidence["chunks"])]
+        parts += [order.model_used, *(
+            # What the LLM searched for itself is a result of the prompt, not of the setup.
+            c["chunk_id"] for c in order.evidence["chunks"] if not c.get("by_tool")
+        )]
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:8]
 
 
@@ -187,7 +193,7 @@ class Command(BaseCommand):
             pairs.append((case, generate(case)))
             order = pairs[-1][1]
             self.stdout.write(f"  order {order.pk}: {order.generation_status}")
-            if order.generation_status not in (GenerationStatus.SUCCEEDED, GenerationStatus.PARSE_FAILED):
+            if order.generation_status not in SCORED:
                 raise CommandError("Stopped, to avoid paying for more failing calls. See the call log.")
         ids = " ".join(str(order.pk) for _, order in pairs)
         self.stdout.write(f"If scoring fails, repeat only that part with: --score {ids}")

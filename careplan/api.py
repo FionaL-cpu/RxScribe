@@ -14,6 +14,17 @@ from .models import LLMCall, LLMGeneration
 MAX_DAYS = 366
 
 
+def _tool_call(tool, content):
+    data = {
+        "name": tool.name,
+        "is_error": tool.is_error,
+        "latency_ms": round((tool.finished_at - tool.started_at).total_seconds() * 1000),
+    }
+    if content:
+        data |= {"tool_use_id": tool.tool_use_id, "input": tool.input, "result": tool.result}
+    return data
+
+
 def _call(call, content):
     data = {
         "attempt_number": call.attempt_number,
@@ -41,6 +52,7 @@ def _call(call, content):
             for error in call.validation_errors
         ],
     }
+    data["tool_calls"] = [_tool_call(tool, content) for tool in call.tool_calls.all()]
     if content:
         data |= {"feedback": call.feedback, "response": call.response, "prices": call.prices}
     return data
@@ -82,7 +94,7 @@ def llm_logs(request):
     content = request.GET.get("include") == "content"
     generations = (
         LLMGeneration.objects.filter(order_id=order_id)
-        .order_by("-created_at").prefetch_related("calls")
+        .order_by("-created_at").prefetch_related("calls__tool_calls")
     )
     return JsonResponse(
         {"generations": [_generation(g, content) for g in generations]},

@@ -7,6 +7,9 @@ llm:
   max_tokens: 16000
   # Extra calls when the answer does not match careplan/llm/schema.py.
   max_retries: 2
+  # How many times the LLM may ask for tools for one care plan. One round can hold
+  # several calls. If it asks again after that, generation stops as tool_limit.
+  max_tool_rounds: 8
 
 prices:
   # USD per million tokens, used for LLMCall.cost_usd. Each log row keeps the
@@ -48,7 +51,7 @@ prompts:
   # careplan/llm/prompts/<name>/. Change this line to switch or roll back.
   # Versions before v4 no longer match careplan/llm/schema.py. They are kept as a
   # record of what older orders were generated with.
-  care_plan: v4
+  care_plan: v5
 
 embedding:
   # Used by rag/step6_embed.py and by dense search.

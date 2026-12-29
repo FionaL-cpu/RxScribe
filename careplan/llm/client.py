@@ -6,10 +6,11 @@ from django.conf import settings
 
 from ..models import GenerationStatus, LLMCall, LLMGeneration
 from ..retrieval import gather_evidence, render_references, summarize, trace
-from .call_log import add_response, code_hash, record_call
+from .call_log import add_response, code_hash, record_call, run_and_log
 from .prompt_manager import PromptManager
 from .render import render_care_plan
 from .schema import CarePlan, CarePlanValidationError, validate_care_plan
+from .tools import Toolbox
 
 # The API constrains the answer to this schema while the LLM writes it. It does
 # not enforce text length, so the answer is validated as well.
@@ -62,8 +63,12 @@ def _feedback(errors):
     )
 
 
-def _generate_valid_plan(client, config, prompt, generation):
-    """Call the LLM until its answer is a valid CarePlan or the retries run out.
+def _generate_valid_plan(client, config, prompt, generation, toolbox):
+    """Call the LLM until its answer is a valid CarePlan or a limit is reached.
+
+    When it asks for tools, all of them are run and their results go back in one
+    message. That may happen max_tool_rounds times. It has its own limit: a tool
+    round does not use up a retry, and a retry does not use up a tool round.
 
     Returns (plan or None, status, attempts). Network errors and rate limits are
     retried inside the SDK and do not use up these retries. Every call is logged.
@@ -72,14 +77,16 @@ def _generate_valid_plan(client, config, prompt, generation):
     max_tokens = llm["max_tokens"]
     messages = [{"role": "user", "content": prompt.user}]
     feedback = ""
-    attempts = []
+    attempts = []  # answers only; tool rounds are in the call log
+    tool_rounds = answers = number = 0
 
     def record(raw_output, stop_reason, errors):
         attempts.append(
             {"raw_output": raw_output, "stop_reason": stop_reason, "errors": errors}
         )
 
-    for number in range(1, 2 + llm["max_retries"]):
+    while answers <= llm["max_retries"]:
+        number += 1
         params = {"max_tokens": max_tokens, "timeout": REQUEST_TIMEOUT}
         with record_call(generation, number, llm["model"], params, feedback) as call:
             feedback = ""
@@ -89,6 +96,9 @@ def _generate_valid_plan(client, config, prompt, generation):
                     model=llm["model"],
                     system=prompt.system,
                     messages=messages,
+                    tools=toolbox.definitions,
+                    # Each round sends everything again; the cache makes that cheap.
+                    cache_control={"type": "ephemeral"},
                     output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
                     **params,
                 )
@@ -104,12 +114,23 @@ def _generate_valid_plan(client, config, prompt, generation):
             add_response(call, raw, message, config.get("prices", {}).get(llm["model"]))
             text = "".join(block.text for block in message.content if block.type == "text")
 
+            if message.stop_reason != "tool_use":
+                answers += 1
+
             if message.stop_reason == "refusal":
                 call.outcome = LLMCall.Outcome.REFUSED
                 record(text, message.stop_reason, ["The model refused to answer."])
                 return None, GenerationStatus.API_FAILED, attempts
 
-            if message.stop_reason != "end_turn" or not text:
+            if message.stop_reason == "tool_use":
+                if tool_rounds == llm["max_tool_rounds"]:
+                    call.outcome = LLMCall.Outcome.TOOL_LIMIT
+                    call.error = f"Stopped: still asking for tools after {tool_rounds} rounds."
+                    record(text, message.stop_reason, [call.error])
+                    return None, GenerationStatus.TOOL_LIMIT, attempts
+                call.outcome = LLMCall.Outcome.TOOL_USE
+
+            elif message.stop_reason != "end_turn" or not text:
                 # Cut off or empty: there is nothing to correct, so ask again from
                 # the same messages instead of sending feedback.
                 call.outcome = LLMCall.Outcome.INCOMPLETE
@@ -118,26 +139,39 @@ def _generate_valid_plan(client, config, prompt, generation):
                     max_tokens = min(max_tokens * 2, max(max_tokens, MAX_TOKENS_CEILING))
                 continue
 
-            try:
-                plan = validate_care_plan(text)
-            except CarePlanValidationError as exc:
-                call.outcome = LLMCall.Outcome.INVALID
-                call.validation_errors = [asdict(error) for error in exc.errors]
-                errors = [str(error) for error in exc.errors]
-                record(text, message.stop_reason, errors)
-                feedback = _feedback(errors)
-                messages = [
-                    *messages,
-                    # The whole content, thinking blocks included: the API requires
-                    # them back unchanged.
-                    {"role": "assistant", "content": message.content},
-                    {"role": "user", "content": feedback},
-                ]
-                continue
+            else:
+                try:
+                    plan = validate_care_plan(text)
+                except CarePlanValidationError as exc:
+                    call.outcome = LLMCall.Outcome.INVALID
+                    call.validation_errors = [asdict(error) for error in exc.errors]
+                    errors = [str(error) for error in exc.errors]
+                    record(text, message.stop_reason, errors)
+                    feedback = _feedback(errors)
+                    messages = [
+                        *messages,
+                        # The whole content, thinking blocks included: the API requires
+                        # them back unchanged.
+                        {"role": "assistant", "content": message.content},
+                        {"role": "user", "content": feedback},
+                    ]
+                    continue
 
-            call.outcome = LLMCall.Outcome.VALID
-            record(text, message.stop_reason, [])
-            return plan, GenerationStatus.SUCCEEDED, attempts
+                call.outcome = LLMCall.Outcome.VALID
+                record(text, message.stop_reason, [])
+                return plan, GenerationStatus.SUCCEEDED, attempts
+
+        # Only a tool round gets here. The call is saved now, so its tools can refer to it.
+        tool_rounds += 1
+        results = [
+            run_and_log(toolbox, call, block)
+            for block in message.content if block.type == "tool_use"
+        ]
+        messages = [
+            *messages,
+            {"role": "assistant", "content": message.content},
+            {"role": "user", "content": results},
+        ]
 
     return None, GenerationStatus.PARSE_FAILED, attempts
 
@@ -152,7 +186,11 @@ def generate_care_plan(order):
     config = yaml.safe_load(settings.CONFIG_FILE.read_text(encoding="utf-8"))
 
     evidence, evidence_status, queries, dropped = gather_evidence(order)
+    # Without references the care plan carries a warning that says so. Searching on
+    # would put citations under that warning, so the search tool is left out.
+    toolbox = Toolbox(order, can_search=bool(evidence))
     values = _values(order, render_references(evidence))
+    values["max_tool_rounds"] = config["llm"]["max_tool_rounds"]
     prompt = PromptManager(config["prompts"]).render("care_plan", values)
     generation = LLMGeneration.objects.create(
         order=order,
@@ -160,14 +198,16 @@ def generate_care_plan(order):
         system_prompt=prompt.system,
         user_prompt=prompt.user,
         retrieval=trace(evidence, evidence_status, queries, dropped),
-        config={**config, "output_schema": SCHEMA},
+        config={**config, "output_schema": SCHEMA, "tools": toolbox.definitions},
         code_hash=code_hash(),
     )
 
     plan, status, attempts = _generate_valid_plan(
         anthropic.Anthropic(),  # reads ANTHROPIC_API_KEY from env
-        config, prompt, generation,
+        config, prompt, generation, toolbox,
     )
+    known = {e.chunk_id for e in evidence}
+    evidence = evidence + [e for e in toolbox.found.values() if e.chunk_id not in known]
     return Generation(
         care_plan=render_care_plan(plan, values, grounded=bool(evidence)) if plan else "",
         status=status,

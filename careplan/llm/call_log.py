@@ -7,7 +7,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.utils import timezone
 
-from ..models import LLMCall
+from ..models import LLMCall, LLMToolCall
 
 # The code that decides what the LLM is sent and how its answer is treated.
 CODE = ("careplan/llm/*.py", "careplan/retrieval.py", "rag/*.py")
@@ -42,6 +42,17 @@ def record_call(generation, attempt_number, model, request_params, feedback):
     finally:
         call.finished_at = call.finished_at or timezone.now()
         call.save(force_insert=True)
+
+
+def run_and_log(toolbox, call, block):
+    """Run one tool_use block, log it, and return its tool_result block."""
+    started_at = timezone.now()
+    result, is_error = toolbox.run(block.name, block.input)
+    LLMToolCall.objects.create(
+        call=call, tool_use_id=block.id, name=block.name, input=block.input,
+        result=result, is_error=is_error, started_at=started_at, finished_at=timezone.now(),
+    )
+    return {"type": "tool_result", "tool_use_id": block.id, "content": result, "is_error": is_error}
 
 
 def add_response(call, raw, message, prices):

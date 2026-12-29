@@ -18,6 +18,7 @@ from careplan.retrieval import Evidence
 
 from .test_generation import FakeLLM, reply
 from .test_schema import VALID
+from .test_tools import QUERY, row, searching, tool_reply
 
 DATA = yaml.safe_load((eval_prompt.FOLDER / "cases.yaml").read_text(encoding="utf-8"))
 PASSAGE = Evidence("S02-c0001", "S02", "guideline", "T", "S", ["S02:p0001"], "Text.")
@@ -143,6 +144,22 @@ class CommandTests(TestCase):
         out = self.run_eval(JudgeLLM(*[reply("{}")] * 3), "--case", "conflict-two-values")
         self.assertRegex(out, r"First-pass validation\s+0/1")
         self.assertRegex(out, r"Planted problems found\s+0/2")
+
+    def test_tool_rounds_are_not_answers_and_do_not_change_the_setup(self):
+        tools = tool_reply(("search_guidelines", QUERY))
+        with searching([row("S03-c1")]):
+            self.run_eval(JudgeLLM(*[r for _ in range(6) for r in (tools, reply(plan()))]))
+        with searching([row("S03-c2")]):
+            self.run_eval(JudgeLLM(*[r for _ in range(6) for r in (tools, reply(plan()))]))
+        first, second = self.saved()
+        self.assertEqual(first["summary"]["first_pass"], [6, 6])
+        self.assertEqual(first["setup"], second["setup"])
+
+    def test_the_tool_limit_counts_as_finding_nothing(self):
+        tools = tool_reply(("search_guidelines", QUERY))
+        with searching([]):
+            out = self.run_eval(JudgeLLM(*[tools] * 9), "--case", "conflict-egfr")
+        self.assertRegex(out, r"First-pass validation\s+0/1")
 
     def test_nothing_is_sent_without_references(self):
         llm = JudgeLLM(reply(plan()))

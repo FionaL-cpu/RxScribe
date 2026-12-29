@@ -131,8 +131,9 @@ Generation retrieves first, then calls the model:
 ```
 order -> careplan/retrieval.py  build one query per clinical question
                                 run each against Postgres, fuse, cap by tokens
-      -> careplan/llm/prompts/care_plan/v4  references + patient record
-      -> Claude -> JSON with a paragraph id after each factual claim
+      -> careplan/llm/prompts/care_plan/v5  references + patient record
+      -> Claude <-> careplan/llm/tools.py   up to 8 rounds of tool calls
+      -> JSON with a paragraph id after each factual claim
       -> careplan/llm/schema.py   validate; on failure send the errors back
       -> careplan/llm/render.py   plain text care plan, patient values from the order
 ```
@@ -160,6 +161,36 @@ page say that every clinical statement in it is unverified model knowledge.
 **A citation means the model claimed a passage supports a statement. Nothing yet
 verifies that the passage says it.** See [docs/rag-design.md](docs/rag-design.md).
 
+### Tool calls
+
+The first search is the same for every order. After it, the model decides itself what else to
+look up. `careplan/llm/tools.py` defines three tools, all read-only and `strict`:
+
+| Tool | What it does |
+|---|---|
+| `search_guidelines` | Runs one more search of the knowledge base, for any medicine in `rag/lexicon.py` |
+| `compare_order_to_records` | Compares age, weight, eGFR, potassium and allergies on the form with the patient records. The model reads and quotes the record; the code checks the quote and compares |
+| `get_lab_history` | Returns earlier results of one test for this MRN, newest first, from the `LabResult` table |
+
+There is no form for lab results yet. Load the fictional ones for MRN 90000001 and 90000002 with:
+
+```
+docker compose exec web python manage.py loaddata demo_labs
+```
+
+Results are matched on the MRN alone, so an order with another patient's MRN gets their results.
+The `EVAL` orders use MRN 00000000, which has none; do not add any, because all cases share it.
+
+All tools requested in one answer are run, and the results go back in one message. An exception
+goes back as a `tool_result` with `is_error`. After `max_tool_rounds` rounds (8, in
+`config.yaml`) another request for tools ends the generation as `tool_limit`, without a care plan.
+
+The tools do not take a patient or order id, so the model cannot ask about another patient.
+`search_guidelines` is only offered when the first search found something.
+
+**The checked quote shows that the record says it, not that the model read the right value.** It
+can still pick an older value, or miss one.
+
 ### Structured output and retries
 
 `CarePlan` in `careplan/llm/schema.py` defines the structure. It is sent to the
@@ -180,11 +211,12 @@ the result:
 |---|---|
 | `succeeded` | A valid care plan is in `care_plan` |
 | `parse_failed` | No answer passed validation; `care_plan` is empty |
+| `tool_limit` | The model still asked for tools after the last allowed round; `care_plan` is empty |
 | `api_failed` | The API call failed, or the model refused |
 | `internal_error` | A bug, or the LLM log could not be written; `care_plan` is empty |
 | `pending` | Generation did not finish, for example because the server was stopped |
 
-`Order.attempts` keeps the raw output and the errors of every call.
+`Order.attempts` keeps the raw output and the errors of every answer. Tool rounds are in the LLM call log.
 
 **Validation checks structure only.** A care plan that passes can still be
 clinically wrong.
@@ -231,7 +263,7 @@ the call log is append-only.
 
 ## LLM call log
 
-Every LLM call is recorded, for debugging and audit, in two tables:
+Every LLM call is recorded, for debugging and audit, in three tables:
 
 - **`LLMGeneration`**, one row per run: the exact system and user prompt, every query and
   candidate passage (also those cut by the token budget), the config, the JSON schema, and a
@@ -239,11 +271,13 @@ Every LLM call is recorded, for debugging and audit, in two tables:
 - **`LLMCall`**, one row per API call: the outcome, the full response, validation errors by
   field, requested and returned model, message id, tokens, cost, start and end time, and the
   retries the SDK made by itself.
+- **`LLMToolCall`**, one row per tool call: the name, the input, the exact result or error that was
+  sent back, and the start and end time.
 
 The call row is written however the call ends, including a bug in this code. If the log
 cannot be written, no care plan is shown, because it could not be audited.
 
-Both tables are append-only: a Postgres trigger rejects UPDATE and DELETE, so an order with
+The tables are append-only: a Postgres trigger rejects UPDATE and DELETE, so an order with
 logs cannot be deleted either. This stops accidents, not a database owner, who can disable
 the trigger. Orders from before the log have no rows.
 
@@ -272,14 +306,14 @@ delete old rows.
 
 ## Configuration and prompts
 
-`config.yaml` sets the model, `max_tokens`, `max_retries`, the token prices used for the cost in the log, and the active version of each prompt. It is read on every generation, so changes apply without a restart. Secrets stay in `.env`.
+`config.yaml` sets the model, `max_tokens`, `max_retries`, `max_tool_rounds`, the token prices used for the cost in the log, and the active version of each prompt. It is read on every generation, so changes apply without a restart. Secrets stay in `.env`.
 
 Prompts live in `careplan/llm/prompts/<name>/<version>/` as `system.txt` and `user.txt`. Variables are written as `$name`; write a literal dollar sign as `$$`.
 
 To change a prompt:
 
-1. Copy the current version folder, e.g. `care_plan/v4` to `care_plan/v5`, and edit the copy. Do not edit a version that has already been used.
-2. Set `care_plan: v5` in `config.yaml`. Set it back to `v4` to roll back. Versions before v4 no longer match the schema in the code.
+1. Copy the current version folder, e.g. `care_plan/v5` to `care_plan/v6`, and edit the copy. Do not edit a version that has already been used.
+2. Set `care_plan: v6` in `config.yaml`. Set it back to `v5` to roll back. Versions before v4 no longer match the schema in the code.
 3. Run `eval_prompt` and compare it with the previous version, see [Measuring the prompt](#measuring-the-prompt).
 
 Each order stores the version it was generated with, e.g. `v1-b083a3c2`. The suffix is a hash of the prompt files, so it changes if a version is edited in place.

@@ -1,0 +1,58 @@
+# Lab history of two fictional patients. Load with: python manage.py loaddata demo_labs
+- model: careplan.labresult
+  pk: 1
+  fields: {mrn: "90000001", test: egfr, value: "52", date: 2025-06-10, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 2
+  fields: {mrn: "90000001", test: egfr, value: "46", date: 2025-12-09, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 3
+  fields: {mrn: "90000001", test: egfr, value: "42", date: 2026-06-16, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 4
+  fields: {mrn: "90000001", test: egfr, value: "38", date: 2026-12-15, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 5
+  fields: {mrn: "90000001", test: potassium, value: "4.6", date: 2025-12-09, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 6
+  fields: {mrn: "90000001", test: potassium, value: "4.9", date: 2026-06-16, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 7
+  fields: {mrn: "90000001", test: potassium, value: "5.2", date: 2026-12-15, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 8
+  fields: {mrn: "90000001", test: creatinine, value: "1.5", date: 2025-12-09, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 9
+  fields: {mrn: "90000001", test: creatinine, value: "1.6", date: 2026-06-16, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 10
+  fields: {mrn: "90000001", test: creatinine, value: "1.8", date: 2026-12-15, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 11
+  fields: {mrn: "90000001", test: hba1c, value: "8.4", date: 2026-06-16, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 12
+  fields: {mrn: "90000001", test: hba1c, value: "8.1", date: 2026-12-15, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 13
+  fields: {mrn: "90000001", test: weight_kg, value: "74.5", date: 2026-06-16, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 14
+  fields: {mrn: "90000001", test: weight_kg, value: "72.0", date: 2026-12-15, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 15
+  fields: {mrn: "90000002", test: egfr, value: "78", date: 2025-11-20, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 16
+  fields: {mrn: "90000002", test: egfr, value: "76", date: 2026-11-18, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 17
+  fields: {mrn: "90000002", test: potassium, value: "4.3", date: 2026-11-18, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 18
+  fields: {mrn: "90000002", test: hba1c, value: "7.2", date: 2025-11-20, source: Fictional lab report}
+- model: careplan.labresult
+  pk: 19
+  fields: {mrn: "90000002", test: hba1c, value: "7.8", date: 2026-11-18, source: Fictional lab report}

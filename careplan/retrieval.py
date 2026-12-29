@@ -102,6 +102,7 @@ class Evidence:
     score: float = 0.0
     topics: list = field(default_factory=list)
     ranks: dict = field(default_factory=dict)  # topic -> position in its results, from 1
+    by_tool: bool = False  # found by the LLM with search_guidelines, not by TOPICS
 
     @property
     def citation(self):
@@ -217,7 +218,7 @@ def summarize(evidence, status, queries):
         "chunks": [
             {"chunk_id": e.chunk_id, "doc_id": e.doc_id, "title": e.title,
              "section": e.section, "paragraph_ids": e.paragraph_ids,
-             "score": round(e.score, 5), "topics": e.topics}
+             "score": round(e.score, 5), "topics": e.topics, "by_tool": e.by_tool}
             for e in evidence
         ],
     }
