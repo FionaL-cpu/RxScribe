@@ -1,3 +1,5 @@
+import uuid
+
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
@@ -9,6 +11,7 @@ class GenerationStatus(models.TextChoices):
     SUCCEEDED = "succeeded"
     PARSE_FAILED = "parse_failed"  # the LLM answered, but never with a valid plan
     API_FAILED = "api_failed"  # the call failed, or the LLM refused
+    INTERNAL_ERROR = "internal_error"  # a bug, or the LLM log could not be written
 
 
 class Order(models.Model):
@@ -70,3 +73,72 @@ class Order(models.Model):
     @property
     def is_grounded(self):
         return self.evidence_status == "ok"
+
+
+class LLMGeneration(models.Model):
+    """One run of generate_care_plan: everything its LLM calls share.
+
+    Append-only, like LLMCall: a Postgres trigger (migration 0006) rejects UPDATE
+    and DELETE. Holds the full patient record, inside user_prompt.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="llm_generations")
+    prompt_version = models.CharField(max_length=50)
+    system_prompt = models.TextField()
+    user_prompt = models.TextField()
+    retrieval = models.JSONField()  # every query and candidate, see retrieval.trace
+    config = models.JSONField()  # config.yaml plus the JSON schema sent to the API
+    code_hash = models.CharField(max_length=64)  # says that the code changed, not how
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class LLMCall(models.Model):
+    """One API call. Written once, when the call has ended. Never updated."""
+
+    class Outcome(models.TextChoices):
+        VALID = "valid"
+        INVALID = "invalid"  # failed validation
+        INCOMPLETE = "incomplete"  # cut off or empty
+        REFUSED = "refused"
+        API_ERROR = "api_error"
+        INTERNAL_ERROR = "internal_error"  # our own code failed
+
+    generation = models.ForeignKey(LLMGeneration, on_delete=models.PROTECT, related_name="calls")
+    attempt_number = models.PositiveSmallIntegerField()
+    outcome = models.CharField(max_length=20, choices=Outcome.choices)
+
+    model_requested = models.CharField(max_length=100)
+    model_returned = models.CharField(max_length=100, blank=True)
+    request_params = models.JSONField()  # all but the prompt and the schema
+    # The message added before this call. The full input of a retry is the
+    # generation's prompt plus the earlier responses and feedback.
+    feedback = models.TextField(blank=True)
+
+    message_id = models.CharField(max_length=100, blank=True)
+    request_id = models.CharField(max_length=100, blank=True)
+    stop_reason = models.CharField(max_length=50, blank=True)
+    response = models.JSONField(null=True)  # the whole API response
+    validation_errors = models.JSONField(default=list)
+    error = models.TextField(blank=True)
+
+    input_tokens = models.PositiveIntegerField(null=True)
+    output_tokens = models.PositiveIntegerField(null=True)
+    thinking_tokens = models.PositiveIntegerField(null=True)
+    cache_read_tokens = models.PositiveIntegerField(null=True)
+    cache_write_tokens = models.PositiveIntegerField(null=True)
+    prices = models.JSONField(null=True)  # USD per million tokens at the time
+    cost_usd = models.DecimalField(max_digits=10, decimal_places=6, null=True)
+
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField()
+    # Retries the SDK made by itself, which make one call look slow.
+    sdk_retries = models.PositiveSmallIntegerField(null=True)
+
+    class Meta:
+        ordering = ["generation", "attempt_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["generation", "attempt_number"], name="llmcall_one_row_per_attempt"
+            )
+        ]

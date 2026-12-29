@@ -8,6 +8,17 @@ llm:
   # Extra calls when the answer does not match careplan/llm/schema.py.
   max_retries: 2
 
+prices:
+  # USD per million tokens, used for LLMCall.cost_usd. Each log row keeps the
+  # prices it was calculated with, so updating these does not change old rows.
+  # A model without an entry is logged without a cost.
+  # Source: https://platform.claude.com/docs/en/about-claude/pricing (2026-12-28)
+  claude-sonnet-5-5:
+    input: 2.00
+    output: 10.00
+    cache_read: 0.10
+    cache_write: 2.50  # 5-minute cache
+
 prompts:
   # Active version of each prompt. Must match a folder under
   # careplan/llm/prompts/<name>/. Change this line to switch or roll back.

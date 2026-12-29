@@ -2,13 +2,15 @@
 
 | | |
 | --- | --- |
-| Status | Draft v0.7, pending review |
+| Status | Draft v0.7.2, pending review |
 | Date | 2026-12-18 |
 | Scope | Personal project. Fictional data only, no real PHI. |
 
 > Legend: **[Confirmed]** = decided. **[Proposed]** = a suggestion, to be confirmed (implemented as the default unless rejected). **[Deferred]** = confirmed out of MVP scope for now. **[Open]** = undecided, listed in Section 13.
 
 ### Change log
+- v0.7.2: React + Vite confirmed as the future frontend, replacing Jinja2 + HTMX in the stack proposal (10.2).
+- v0.7.1: login and roles confirmed as planned but not built yet; LLM call log readable by admins only; service addresses fixed (10.1), with the API under `/api/v1/`.
 - v0.7: end state for voided orders renamed `superseded` → `voided`; README limitation updated with the agreed offline process (new copy at next pickup).
 - v0.6: version end states split into `replaced` (new version signed) and `superseded` (order voided); unsigned versions of a voided order end as `superseded`; previous signed version stays valid until the new one is signed; README known limitation for printed copies.
 - v0.5: order void flow; Dose/Frequency required and structured; structured medication history; real-time validation and its API impact; permission matrix (proposed); state transition details (proposed); care plan content standard (proposed); clinical thresholds with public sources; pharma export deferred.
@@ -45,6 +47,12 @@ The tool lets staff enter patient and order information in a web form. The syste
 
 Users are CVS healthcare staff. Patients never use the system. Login is a simple session login (username and password, stored as an argon2/bcrypt hash). [Proposed]
 
+**Login and roles will be built, but not in the current version.** [Confirmed] Today there is no login, so every page and endpoint is open to anyone who can reach the server, and the system cannot record who triggered an LLM call. Until login exists, run it locally with fictional data only. When login is built, these come with it:
+
+- The permission matrix below, enforced on every page and endpoint, order pages included.
+- The LLM call log, readable by `admin` only.
+- A "triggered by" user on every new LLM call log entry. Older entries stay without one.
+
 Roles: `medical_assistant` (MA), `pharmacist`, `admin`. **Roles can be combined**: one person can be both pharmacist and admin. Permissions are the union of the person's roles. [Proposed]
 
 ### 2.1 Permission matrix
@@ -64,6 +72,7 @@ The matrix itself is required [Confirmed]. Its contents are a proposal [Proposed
 | Edit or deactivate a provider | ✗ | ✗ | ✓ |
 | Override a WARNING (with reason, audited) | ✓ | ✓ | ✓ |
 | View audit log, manage users | ✗ | ✗ | ✓ |
+| Read the LLM call log (contains full patient records) | ✗ | ✗ | ✓ ★ |
 
 Enforced in the backend on every request. The UI hides actions the user cannot perform, but the UI is not the control.
 
@@ -302,11 +311,11 @@ Validation and duplicate warnings appear while the user types, not only on submi
 ### 5.2 API impact
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /api/validate/field` | One field (or a small group, e.g. dose value + unit). Returns ERRORs and WARNINGs for that field. No writes |
-| `GET /api/patients/{mrn}` | Lookup for auto-fill. Returns "merged into X" if applicable |
-| `GET /api/providers/{npi}` | Lookup for auto-fill and early D5 check |
-| `POST /api/check/duplicates` | Partial form (MRN, name, DOB, NPI, provider name, drug). Returns D1–D5 results. No writes |
-| `POST /api/orders` | Final submit. **Re-runs every check on the server**, inside the write transaction |
+| `POST /api/v1/validate/field` | One field (or a small group, e.g. dose value + unit). Returns ERRORs and WARNINGs for that field. No writes |
+| `GET /api/v1/patients/{mrn}` | Lookup for auto-fill. Returns "merged into X" if applicable |
+| `GET /api/v1/providers/{npi}` | Lookup for auto-fill and early D5 check |
+| `POST /api/v1/check/duplicates` | Partial form (MRN, name, DOB, NPI, provider name, drug). Returns D1–D5 results. No writes |
+| `POST /api/v1/orders` | Final submit. **Re-runs every check on the server**, inside the write transaction |
 
 Rules:
 - **Real-time results are hints only and are never trusted.** The submit endpoint repeats all validation and duplicate checks. The client cannot skip a check by not calling the hint endpoints.
@@ -459,11 +468,11 @@ Not in the current scope. Kept here so the data model keeps what it would need.
 - Proposed format when resumed: CSV, one row per care plan, filters by signing date range and medication.
 - Proposed columns: mrn, patient_first_name, patient_last_name, dob, provider_name, provider_npi, medication_name, rxcui, dose_value, dose_unit, frequency, primary_dx, additional_dx, allergies, weight_kg, egfr, scr_mg_dl, potassium_mmol_l, care_plan_version, generated_at, signed_by, signed_at.
 
-## 10. Tech Stack and Storage [Proposed, not yet decided]
+## 10. Tech Stack and Storage [Proposed, except the frontend and the addresses]
 
 The rest of this document does not depend on the stack.
 
-- Proposal: Python 3.12, FastAPI, SQLAlchemy 2, Alembic, Jinja2 + HTMX (HTMX supports debounced field validation natively), pdfplumber, httpx, pytest.
+- Proposal: Python 3.12, FastAPI, SQLAlchemy 2, Alembic, pdfplumber, httpx, pytest.
 - SQLite single file, WAL mode.
 - Daily backup with `VACUUM INTO backups/careplan_YYYYMMDD.db`, keep the latest 7, `backups/` git-ignored.
 - Full JSON dump script for moving environments; demo seed script with fictional data.
@@ -480,10 +489,35 @@ app/
   services/      intake, void, merge, careplan, signing
   llm/           prompt templates, client, JSON schema check, renderer
   api/           hint endpoints, submit endpoints
-  web/           pages, templates
+frontend/        React + Vite app
 data/icd10cm_codes.txt
 scripts/  tests/
 ```
+
+### 10.1 Service addresses [Confirmed]
+
+| Service | Address | Current state |
+| --- | --- | --- |
+| Frontend | `http://localhost:3000` | Not built, see 10.2. Pages are served by Django on port 8000 |
+| API | `http://localhost:8000/api/v1/` | Not built. The only endpoint today is `GET /api/llm-logs`, which moves to `/api/v1/llm-logs` |
+| Admin | `http://localhost:8000/admin/` | Not enabled. Needs login first |
+
+An admin site at `/admin/` comes with Django, which the current code uses, not with the FastAPI proposed above. The backend stack is still open, see Section 13.
+
+### 10.2 Frontend: React + Vite [Confirmed as a future goal, not built]
+
+Today the pages are Django templates: the server returns complete HTML, and each submit reloads the page. The goal is a separate React app, built with Vite, that reads and writes data only through `/api/v1/`.
+
+**Why later.** The current work is on LLM output quality and the call log, which a new frontend does not improve. React pays off with the interactive features: real-time validation (Section 5) and the pharmacist review and signing screens (Section 8).
+
+**Needed before the switch:**
+
+- API endpoints for creating an order, listing orders and reading one order. Today only the LLM call log has an endpoint.
+- A way for the page on port 3000 to call the API on port 8000: a Vite dev proxy or CORS settings.
+- If login exists by then, a session and CSRF setup that works across the two.
+- Port 3000 set in the Vite config, because Vite uses 5173 by default.
+
+The Django templates stay until the React pages cover the same functions, and are then removed.
 
 ## 11. Error Handling and Audit
 
@@ -497,7 +531,7 @@ scripts/  tests/
 | External failure (LLM, RxNorm) | Clear message, degrade not crash | RxNorm → string match; LLM → version stays `draft` |
 | Unexpected | HTTP 500, generic message + request ID | Details in server log only |
 
-Principles: no stack traces or PHI in error messages; never log full patient records.
+Principles: no stack traces or PHI in error messages; never write full patient records to server log files. The one exception to keeping records out of logs is the LLM call log (`LLMGeneration`, `LLMCall`): two append-only database tables that store the exact prompt and response for audit. They need a retention policy, and only an `admin` may read them once login exists (Section 2). Until then, the endpoint that returns them (`GET /api/llm-logs`) has no authentication and is for local use with fictional data only.
 
 Audited actions (insert-only log): warning override (with reason), patient update (D3 b), merge request, merge, match decision, provider create/edit/deactivate, order submit, order void (with reason), care plan generate, edit, submit for review, return (with reason), sign, failed sign attempt, user and role changes.
 
@@ -554,7 +588,7 @@ Audited actions (insert-only log): warning override (with reason), patient updat
 10. Structure of medication history rows (3.6).
 11. Real-time details: 400 ms debounce, rate limiting of hint endpoints.
 12. Signing lockout (5 failures, 15 minutes).
-13. Tech stack (Section 10).
+13. Tech stack (Section 10), except the frontend, which is confirmed.
 
 ### 13.3 Gaps found while writing this version
 14. **D3 choice (b) can create a new D4 match.** Assumed: rerun D4 after the update.

@@ -31,6 +31,9 @@
       for investigation only; do not use it as a care plan.
     {% elif order.generation_status == "api_failed" %}
       The call to the model failed or was refused. The order itself is saved.
+    {% elif order.generation_status == "internal_error" %}
+      Something failed inside the application. The order itself is saved, and the
+      error is in the server log.
     {% endif %}
   </p>
 {% endif %}

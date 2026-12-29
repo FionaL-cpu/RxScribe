@@ -1,8 +1,12 @@
+import logging
+
 from django.shortcuts import get_object_or_404, redirect, render
 
 from .forms import OrderForm
 from .llm import generate_care_plan
-from .models import Order
+from .models import GenerationStatus, Order
+
+logger = logging.getLogger(__name__)
 
 
 def new_order(request):
@@ -10,13 +14,18 @@ def new_order(request):
         form = OrderForm(request.POST)
         if form.is_valid():
             order = form.save()
-            result = generate_care_plan(order)
-            order.care_plan = result.care_plan
-            order.generation_status = result.status
-            order.attempts = result.attempts
-            order.model_used = result.model
-            order.prompt_version = result.prompt_version
-            order.evidence = result.evidence
+            try:
+                result = generate_care_plan(order)
+            except Exception:
+                logger.exception("Care plan generation failed for order %s", order.pk)
+                order.generation_status = GenerationStatus.INTERNAL_ERROR
+            else:
+                order.care_plan = result.care_plan
+                order.generation_status = result.status
+                order.attempts = result.attempts
+                order.model_used = result.model
+                order.prompt_version = result.prompt_version
+                order.evidence = result.evidence
             order.save()
             return redirect("order_detail", pk=order.pk)
     else:

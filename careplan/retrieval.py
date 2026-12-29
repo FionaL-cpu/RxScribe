@@ -101,6 +101,7 @@ class Evidence:
     text: str
     score: float = 0.0
     topics: list = field(default_factory=list)
+    ranks: dict = field(default_factory=dict)  # topic -> position in its results, from 1
 
     @property
     def citation(self):
@@ -143,10 +144,13 @@ def build_queries(order):
 
 
 def gather_evidence(order):
-    """Return (evidence, status, queries). Never raises: the page must still render."""
+    """Return (evidence, status, queries, dropped). Never raises: the page must still render.
+
+    `dropped` holds the passages that were found but did not fit the limits.
+    """
     drug = (order.medication or "").strip().lower()
     if drug not in DRUG_CLASS:
-        return [], f"{order.medication} is not in the knowledge base", {}
+        return [], f"{order.medication} is not in the knowledge base", {}, []
 
     queries = build_queries(order)
     config = retrieval_config()
@@ -161,7 +165,7 @@ def gather_evidence(order):
         # return a 500 either: the care plan still gets written, marked as
         # ungrounded. SystemExit is in the list because step4_search raises it
         # when the embeddings are gone (step3_index rebuilds the table).
-        return [], f"retrieval failed: {type(exc).__name__}: {exc}", queries
+        return [], f"retrieval failed: {type(exc).__name__}: {exc}", queries, []
 
     merged = {}
     for topic, results in runs.items():
@@ -175,16 +179,18 @@ def gather_evidence(order):
             # for, each time near the top, ends up above a one-topic passage.
             item.score += 1.0 / (RRF_K + rank)
             item.topics.append(topic)
+            item.ranks[topic] = rank
 
     evidence, budget = [], config["max_tokens"] * CHARS_PER_TOKEN
-    for item in sorted(merged.values(), key=lambda e: (-e.score, e.chunk_id)):
+    candidates = sorted(merged.values(), key=lambda e: (-e.score, e.chunk_id))
+    for item in candidates:
         if len(evidence) >= config["max_chunks"] or budget - len(item.text) < 0:
             break
         budget -= len(item.text)
         evidence.append(item)
 
     status = "ok" if evidence else "no matching passages in the knowledge base"
-    return evidence, status, queries
+    return evidence, status, queries, candidates[len(evidence):]
 
 
 def render_references(evidence):
@@ -202,8 +208,9 @@ def render_references(evidence):
 def summarize(evidence, status, queries):
     """What gets stored on the order: ids only, so the row stays small.
 
-    The text is not stored because it can be fetched again by chunk_id. The
-    queries are stored because without them a bad care plan cannot be explained.
+    The text is in LLMGeneration.user_prompt. It cannot be fetched again by
+    chunk_id, because chunk ids are renumbered when the documents are re-chunked.
+    The queries are stored because without them a bad care plan cannot be explained.
     """
     return {
         "status": status,
@@ -213,6 +220,21 @@ def summarize(evidence, status, queries):
              "section": e.section, "paragraph_ids": e.paragraph_ids,
              "score": round(e.score, 5), "topics": e.topics}
             for e in evidence
+        ],
+    }
+
+
+def trace(evidence, status, queries, dropped):
+    """What gets logged: every candidate, including those that did not fit."""
+    return {
+        "status": status,
+        "queries": queries,
+        "candidates": [
+            {"chunk_id": e.chunk_id, "doc_id": e.doc_id, "title": e.title,
+             "section": e.section, "paragraph_ids": e.paragraph_ids,
+             "score": round(e.score, 5), "ranks": e.ranks, "included": included}
+            for passages, included in ((evidence, True), (dropped, False))
+            for e in passages
         ],
     }
 
@@ -237,13 +259,13 @@ def main():
         primary_diagnosis="type 2 diabetes with chronic kidney disease stage 3b",
         current_medications="metformin 1000 mg BID, lisinopril 10 mg",
     )
-    evidence, status, queries = gather_evidence(order)
+    evidence, status, queries, dropped = gather_evidence(order)
     print(f"{len(queries)} queries, status: {status}")
     for topic, query in queries.items():
         print(f"  [{topic}] {query}")
     tokens = sum(len(e.text) for e in evidence) // CHARS_PER_TOKEN
     print(f"\n{len(evidence)} passages, "
-          f"{len({e.doc_id for e in evidence})} documents, ~{tokens:,} tokens")
+          f"{len({e.doc_id for e in evidence})} documents, ~{tokens:,} tokens, {len(dropped)} dropped")
     for e in evidence:
         print(f"  {e.score:.4f}  {e.citation:<26} {e.section[:50]:<52} {', '.join(e.topics)}")
     if args.references:

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import anthropic
 import httpx2
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 
 from careplan.llm import generate_care_plan
 from careplan.llm.render import DISCLAIMER, NO_REFERENCES
@@ -20,9 +20,16 @@ BAD = json.dumps(_bad)
 
 
 def reply(text, stop_reason="end_turn"):
-    return SimpleNamespace(
-        content=[SimpleNamespace(type="text", text=text)], stop_reason=stop_reason
-    )
+    return anthropic.types.Message.model_validate({
+        "id": "msg_test", "type": "message", "role": "assistant", "model": "model-returned",
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": stop_reason, "stop_sequence": None,
+        "usage": {
+            "input_tokens": 1000, "output_tokens": 500,
+            "output_tokens_details": {"thinking_tokens": 200},
+            "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0,
+        },
+    })
 
 
 class FakeLLM:
@@ -31,31 +38,33 @@ class FakeLLM:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.calls = []
-        self.messages = SimpleNamespace(create=self._create)
+        self.messages = SimpleNamespace(
+            with_raw_response=SimpleNamespace(create=self._create)
+        )
 
     def _create(self, **kwargs):
         self.calls.append(kwargs)
         result = self.replies.pop(0)
         if isinstance(result, Exception):
             raise result
-        return result
+        return SimpleNamespace(parse=lambda: result, request_id="req_test", retries_taken=1)
 
 
 def patched(llm):
     """Replace the LLM and skip retrieval, which needs the knowledge base."""
     return (
         patch("careplan.llm.client.anthropic.Anthropic", return_value=llm),
-        patch("careplan.llm.client.gather_evidence", return_value=([], "not run", {})),
+        patch("careplan.llm.client.gather_evidence", return_value=([], "not run", {}, [])),
     )
 
 
-class GenerateCarePlanTests(SimpleTestCase):
+class GenerateCarePlanTests(TestCase):
     def generate(self, *replies):
         self.llm = FakeLLM(*replies)
         api, retrieval = patched(self.llm)
         with api, retrieval:
             return generate_care_plan(
-                Order(
+                Order.objects.create(
                     patient_name="Test Patient", mrn="00000001", medication="dapagliflozin",
                     egfr=38, potassium=5.2,
                 )

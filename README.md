@@ -181,7 +181,8 @@ the result:
 | `succeeded` | A valid care plan is in `care_plan` |
 | `parse_failed` | No answer passed validation; `care_plan` is empty |
 | `api_failed` | The API call failed, or the model refused |
-| `pending` | Generation did not finish |
+| `internal_error` | A bug, or the LLM log could not be written; `care_plan` is empty |
+| `pending` | Generation did not finish, for example because the server was stopped |
 
 `Order.attempts` keeps the raw output and the errors of every call.
 
@@ -194,9 +195,40 @@ Run the tests, with the containers up:
 docker compose exec web python manage.py test careplan
 ```
 
+## LLM call log
+
+Every LLM call is recorded, for debugging and audit, in two tables:
+
+- **`LLMGeneration`**, one row per run: the exact system and user prompt, every query and
+  candidate passage (also those cut by the token budget), the config, the JSON schema, and a
+  hash of the code.
+- **`LLMCall`**, one row per API call: the outcome, the full response, validation errors by
+  field, requested and returned model, message id, tokens, cost, start and end time, and the
+  retries the SDK made by itself.
+
+The call row is written however the call ends, including a bug in this code. If the log
+cannot be written, no care plan is shown, because it could not be audited.
+
+Both tables are append-only: a Postgres trigger rejects UPDATE and DELETE, so an order with
+logs cannot be deleted either. This stops accidents, not a database owner, who can disable
+the trigger. Orders from before the log have no rows.
+
+Read the log of one order:
+
+```
+curl "http://localhost:8000/api/llm-logs?order_id=123"
+```
+
+Add `&include=content` for the prompts, the responses and the retrieval details.
+
+**The log holds full patient records, and this endpoint has no authentication**, like the
+order pages. Use it on your own machine, with fictional data only. A real deployment needs
+logins and roles, with the log readable by admins only, plus a retention policy and a way to
+delete old rows.
+
 ## Configuration and prompts
 
-`config.yaml` sets the model, `max_tokens`, `max_retries` and the active version of each prompt. It is read on every generation, so changes apply without a restart. Secrets stay in `.env`.
+`config.yaml` sets the model, `max_tokens`, `max_retries`, the token prices used for the cost in the log, and the active version of each prompt. It is read on every generation, so changes apply without a restart. Secrets stay in `.env`.
 
 Prompts live in `careplan/llm/prompts/<name>/<version>/` as `system.txt` and `user.txt`. Variables are written as `$name`; write a literal dollar sign as `$$`.
 
