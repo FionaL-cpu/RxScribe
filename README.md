@@ -304,6 +304,56 @@ order pages. Use it on your own machine, with fictional data only. A real deploy
 logins and roles, with the log readable by admins only, plus a retention policy and a way to
 delete old rows.
 
+## MCP server
+
+`careplan/mcp_server.py` lets another AI app, such as Claude Desktop, read this system. It has two
+read-only tools:
+
+| Tool | For |
+|---|---|
+| `get_care_plan(mrn)` | The newest care plan of a patient, and a list of the patient's other orders |
+| `get_lab_results(mrn, test, since, limit)` | The history of one lab test, newest first |
+
+This is separate from the tool calls above. There, the model inside this app uses the app's own
+functions while it writes a care plan. Here, an AI app outside uses this system.
+
+**What the tools return becomes part of the conversation in that app. Fictional patients only.**
+There is no login: whoever can start the command can read every patient.
+
+Connect Claude Desktop:
+
+1. `docker compose up -d --build`. The first build after adding this is slow.
+2. In Claude Desktop, open Settings > Developer > Edit Config and add `rxscribe` under
+   `mcpServers`. Keep what is already in the file. Use full paths: `command -v docker` prints the
+   first one.
+
+   ```json
+   {
+     "mcpServers": {
+       "rxscribe": {
+         "command": "/usr/local/bin/docker",
+         "args": ["compose", "-f", "/full/path/to/rxscribe/docker-compose.yml",
+                  "exec", "-T", "web", "python", "manage.py", "mcp_server"]
+       }
+     }
+   }
+   ```
+
+3. Quit Claude Desktop completely and open it again. The containers must be running.
+
+Try it with the demo labs loaded:
+
+- "How has the eGFR of patient 90000001 changed?" should call `get_lab_results`.
+- "Summarize the care plan of 90000001." should call `get_care_plan`.
+- "Does the care plan of 90000001 fit the latest labs?" should call both.
+
+If the server does not appear, read `~/Library/Logs/Claude/mcp-server-rxscribe.log`. To call the
+tools by hand, without an AI, use the MCP Inspector:
+
+```
+npx @modelcontextprotocol/inspector docker compose exec -T web python manage.py mcp_server
+```
+
 ## Configuration and prompts
 
 `config.yaml` sets the model, `max_tokens`, `max_retries`, `max_tool_rounds`, the token prices used for the cost in the log, and the active version of each prompt. It is read on every generation, so changes apply without a restart. Secrets stay in `.env`.

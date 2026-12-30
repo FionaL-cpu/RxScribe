@@ -112,6 +112,17 @@ class LabResult(models.Model):
     def unit(self):
         return self.UNITS[self.test]
 
+    @classmethod
+    def history(cls, mrn, test, since=None, limit=5):
+        """Results of one test as plain dicts, newest first."""
+        results = cls.objects.filter(mrn=mrn, test=test)
+        if since:
+            results = results.filter(date__gte=since)
+        return [
+            {"date": r.date.isoformat(), "value": float(r.value), "unit": r.unit, "source": r.source}
+            for r in results[:limit]
+        ]
+
 
 class LLMGeneration(models.Model):
     """One run of generate_care_plan: everything its LLM calls share.

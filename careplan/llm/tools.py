@@ -168,13 +168,7 @@ class Toolbox:
         return "\n\n".join(render_passage(p) for p in passages)
 
     def get_lab_history(self, args):
-        results = LabResult.objects.filter(mrn=self.order.mrn, test=args.test)
-        if args.since:
-            results = results.filter(date__gte=args.since)
-        rows = [
-            {"date": r.date.isoformat(), "value": float(r.value), "unit": r.unit, "source": r.source}
-            for r in results[:args.limit]
-        ]
+        rows = LabResult.history(self.order.mrn, args.test, args.since, args.limit)
         if not rows:
             return (
                 "No results on file for this request. That does not mean the test was never "
